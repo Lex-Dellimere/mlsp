@@ -79,6 +79,7 @@ fn in_list(w: string, list: string) -> bool {
     }
     i = j + 1;
   }
+
   return false;
 }
 
@@ -131,6 +132,7 @@ fn source_col(f: Fmt*, pos: int64) -> int64 {
     }
     i = i - 1;
   }
+
   return col;
 }
 
@@ -178,6 +180,7 @@ fn find_opener(f: Fmt*, closer: int32) -> int64 {
   } else if (closer == 93) {
     want = 91;
   }
+
   var k: int64 = f->nesting - 1;
   while (k >= 0) {
     if (f->open[k].kind == want) {
@@ -185,6 +188,7 @@ fn find_opener(f: Fmt*, closer: int32) -> int64 {
     }
     k = k - 1;
   }
+
   return -1;
 }
 
@@ -215,10 +219,12 @@ fn push_open(f: Fmt*, i: int64, ch: int32) {
     f->open_cap = f->open_cap * 2;
     f->open = (Open*)realloc(f->open, f->open_cap * sizeof(Open));
   }
+
   var entry: Open* = &f->open[f->nesting];
   entry->kind = ch;
   entry->hanging = opener_hangs(f, i);
   entry->align_col = columns(f->out->data, f->line_start, f->out->len);
+
   var at: int64 = tok_at(f, i)->start;
   var from: int64 = src_line_start(f->text, at);
   entry->src_after = columns(f->text.chars, from, at) + 1;
@@ -227,6 +233,7 @@ fn push_open(f: Fmt*, i: int64, ch: int32) {
   entry->saved_head = f->head;
   entry->saved_head_src = f->head_src;
   entry->indent = f->cur_indent;
+
   if (ch == 123 && !in_paren(f) && !f->arm_line) {
     entry->indent = f->head;
   }
@@ -239,16 +246,19 @@ fn pop_open(f: Fmt*, i: int64, ch: int32) {
   if (opener < 0) {
     return;
   }
+
   if (ch == 41 && f->open[opener].ctl != 0) {
     f->ctl_at = i;
     f->ctl_kind = f->open[opener].ctl;
     f->ctl_indent = f->open[opener].indent + 2;
   }
+
   if (f->open[opener].kind == 123) {
     // a block ends: the statement head is the one the block opened under
     f->head = f->open[opener].saved_head;
     f->head_src = f->open[opener].saved_head_src;
   }
+
   f->nesting = opener;
 }
 
@@ -265,10 +275,12 @@ fn paren_indent(f: Fmt*, i: int64) -> int64 {
   if (top->hanging) {
     return top->indent + 2;
   }
+
   var col: int64 = source_col(f, tok_at(f, i)->start);
   if (col == top->src_after) {
     return top->align_col;
   }
+
   var d: int64 = col - top->src_indent;
   if (d <= 0) {
     d = 4;
@@ -289,6 +301,7 @@ fn last_is_colon(f: Fmt*, i: int64) -> bool {
     }
     k = j + 1;
   }
+
   return punct_byte(f, last) == 58;
 }
 
@@ -314,6 +327,7 @@ fn prev_continues(f: Fmt*) -> bool {
   if (prev < 0 || tok_at(f, prev)->kind != T_PUNCT) {
     return false;
   }
+
   var w: string = tok_text(f->text, tok_at(f, prev));
   if (in_list(w, "+ - / % & | ^ < = . && || -> .. == != <= >= += -= *=")) {
     return true;
@@ -324,6 +338,7 @@ fn prev_continues(f: Fmt*) -> bool {
   if (prev > 0 && s_eq(w, ">") && punct_byte(f, prev - 1) == 62) {
     return tok_end(tok_at(f, prev - 1)) == tok_at(f, prev)->start;
   }
+
   return false;
 }
 
@@ -369,6 +384,7 @@ fn control_kind(f: Fmt*, i: int64, ch: int32) -> int32 {
 fn pending_arm(f: Fmt*) -> int32 {
   var prev: int64 = f->prev_code;
   var head: int64 = f->line_head;
+
   if (prev < 0 || head < 0) {
     return 0;
   }
@@ -376,6 +392,7 @@ fn pending_arm(f: Fmt*) -> int32 {
     f->arm_indent = f->ctl_indent;
     return f->ctl_kind;
   }
+
   f->arm_indent = f->line_head_indent + 2;
   if (is_word(f, prev, "else") && is_control(f, head)) {
     return 1;
@@ -393,9 +410,11 @@ fn arm_indent_at(f: Fmt*, i: int64) -> int64 {
     }
     return f->head + d;
   }
+
   if (punct_byte(f, i) == 123) {
     return -1;
   }
+
   var kind: int32 = pending_arm(f);
   if (kind == 1) {
     f->arm_line = true;
@@ -404,6 +423,7 @@ fn arm_indent_at(f: Fmt*, i: int64) -> int64 {
   if (kind == 2) {
     return cont_indent(f, i);
   }
+
   return -1;
 }
 
@@ -412,6 +432,7 @@ fn line_indent(f: Fmt*, i: int64) -> int64 {
   if (t->kind == T_LINE_COMMENT && (t->flags & F_COL0) != 0) {
     return 0;
   }
+
   var opener: int64 = matching_opener(f, i);
   if (opener >= 0) {
     return f->open[opener].indent;
@@ -419,6 +440,7 @@ fn line_indent(f: Fmt*, i: int64) -> int64 {
   if (in_paren(f)) {
     return paren_indent(f, i);
   }
+
   if (tok_is_comment(t)) {
     var kind: int32 = pending_arm(f);
     if (kind == 1) {
@@ -429,6 +451,7 @@ fn line_indent(f: Fmt*, i: int64) -> int64 {
     }
     return brace_base(f) + 2 + brace_extra(f);
   }
+
   if (is_word(f, i, "case") || is_word(f, i, "default")) {
     return case_indent(f, i);
   }
@@ -436,9 +459,11 @@ fn line_indent(f: Fmt*, i: int64) -> int64 {
   if (arm >= 0) {
     return arm;
   }
+
   if (prev_continues(f) || first_continues(f, i)) {
     return cont_indent(f, i);
   }
+
   var ind: int64 = brace_base(f) + 2 + brace_extra(f);
   set_head(f, i, ind);
   return ind;
@@ -448,6 +473,7 @@ fn gap_lines(f: Fmt*, i: int64) -> int64 {
   if (i == 0) {
     return 0;
   }
+
   var n: int64 = (int64)tok_at(f, i)->nl;
   if (i == f->first_tok) {
     if (n > 0) {
@@ -455,12 +481,14 @@ fn gap_lines(f: Fmt*, i: int64) -> int64 {
     }
     return 0;
   }
+
   if (n > 2) {
     n = 2;
   }
   if (n > 1 && (punct_byte(f, i - 1) == 123 || punct_byte(f, i) == 125)) {
     n = 1;
   }
+
   return n;
 }
 
@@ -475,18 +503,21 @@ fn would_join(f: Fmt*, left: Tok*, right: Tok*) -> bool {
   if (word_byte(last_byte) && word_byte(first_byte)) {
     return true;
   }
+
   if (left->kind != T_PUNCT) {
     return false;
   }
   if (last_byte == 47 && (first_byte == 47 || first_byte == 42)) {
     return true;
   }
+
   if (right->kind != T_PUNCT || left->len != 1) {
     return false;
   }
   if (first_byte == 61) {
     return s_find_byte("=!<>+-*/%&|^", last_byte) >= 0;
   }
+
   if (last_byte == first_byte) {
     return s_find_byte("&|+-.", last_byte) >= 0;
   }
@@ -506,11 +537,13 @@ fn put_gap(f: Fmt*, i: int64) {
   var width: int64 = t->start - tok_end(prev);
   var answer: int32 = (int32)f->gaps[i];
   var before: int64 = f->out->len;
+
   if (answer == G_ONE) {
     put_spaces(f, 1);
   } else if (answer != G_NONE) {
     put_spaces(f, width);
   }
+
   if (f->out->len == before && needs_space(f, prev, t, width)) {
     put_spaces(f, 1);
   }
@@ -525,11 +558,13 @@ fn put_tok(f: Fmt*, i: int64, j: int64) {
       n = n - 1;
     }
   }
+
   var from: int64 = f->out->len;
   buf_bytes(f->out, &f->text.chars[t->start], n);
   if (t->kind != T_BLOCK_COMMENT && t->kind != T_ASM) {
     return;
   }
+
   var k: int64 = f->out->len;
   while (k > from) {
     if (f->out->data[k - 1] == (uint8)10) {
@@ -552,12 +587,14 @@ fn track_brackets(f: Fmt*, i: int64) {
 fn put_unit(f: Fmt*, i: int64, j: int64) {
   var t: Tok* = tok_at(f, i);
   f->out_at[i] = f->out->len;
+
   if (i == f->first_tok || t->nl > 0) {
     var n: int64 = gap_lines(f, i);
     while (n > 0) {
       put_eol(f);
       n = n - 1;
     }
+
     f->arm_line = false;
     var ind: int64 = line_indent(f, i);
     if (ind < 0) {
@@ -569,6 +606,7 @@ fn put_unit(f: Fmt*, i: int64, j: int64) {
   } else {
     put_gap(f, i);
   }
+
   put_tok(f, i, j);
   if (!tok_is_comment(t)) {
     if (!f->line_coded) {
@@ -581,6 +619,7 @@ fn put_unit(f: Fmt*, i: int64, j: int64) {
     }
     f->prev_code = j;
   }
+
   if (i == j) {
     track_brackets(f, i);
   }
@@ -591,6 +630,7 @@ fn write_all(f: Fmt*) {
   if (t->n == 0) {
     return;
   }
+
   var i: int64 = 0;
   if (t->t[0].kind == T_OTHER) {
     f->out_at[0] = f->out->len;
@@ -598,11 +638,13 @@ fn write_all(f: Fmt*) {
     f->first_tok = 1;
     i = 1;
   }
+
   while (i < t->n) {
     var j: int64 = unit_end(t, i);
     put_unit(f, i, j);
     i = j + 1;
   }
+
   f->out_at[t->n] = f->out->len;
   put_eol(f);
 }
@@ -687,9 +729,11 @@ fn pick_tokens(f: Fmt*, lo: int64, hi: int64, first: int64*, last: int64*) {
     if (t->t[i].start > hi) {
       break;
     }
+
     if (*first < 0 && t->t[i].start >= lo && (i == 0 || t->t[i].nl > 0)) {
       *first = i;
     }
+
     if (tok_end(&t->t[j]) <= hi && (j + 1 >= t->n || t->t[j + 1].nl > 0)) {
       *last = j;
     }
@@ -704,16 +748,19 @@ fn emit_range(f: Fmt*, lo: int64, first: int64, last: int64,
   if (first > 0) {
     gap_start = tok_end(tok_at(f, first - 1));
   }
+
   var src_start: int64 = lo;
   if (lo < gap_start) {
     src_start = src_line_start(f->text, tok_at(f, first)->start);
   }
+
   // line endings of the gap that lie above the range start
   var skip: int64 = count_newlines(f->text, gap_start, src_start);
   var gap_count: int64 = gap_lines(f, first);
   if (skip > gap_count) {
     skip = gap_count;
   }
+
   var out_start: int64 = f->out_at[first] + skip * f->eol_len;
   var out_end: int64 = f->out_at[last + 1];
   *rs = src_start;
@@ -728,6 +775,7 @@ fn select_range(f: Fmt*, start: int64, end: int64,
   if (from_byte > size) {
     from_byte = size;
   }
+
   var to_byte: int64 = from_byte;
   if (end > from_byte) {
     to_byte = end - 1;
@@ -735,10 +783,12 @@ fn select_range(f: Fmt*, start: int64, end: int64,
   if (to_byte > size) {
     to_byte = size;
   }
+
   var lo: int64 = src_line_start(f->text, from_byte);
   var first: int64 = -1;
   var last: int64 = -1;
   pick_tokens(f, lo, src_line_end(f->text, to_byte), &first, &last);
+
   if (first >= 0 && last >= first) {
     emit_range(f, lo, first, last, rs, re, out);
   }
@@ -750,6 +800,7 @@ export fn fmt_text(text: string, out: Buf*) -> int32 {
     toks_free(t);
     return FMT_REFUSED;
   }
+
   var f: Fmt;
   setup(&f, text, t, out);
   write_all(&f);
@@ -762,11 +813,13 @@ export fn fmt_range(text: string, start: int64, end: int64,
                     rs: int64*, re: int64*, out: Buf*) -> int32 {
   *rs = start;
   *re = start;
+
   var t: Toks* = lex(text);
   if (unterminated(t)) {
     toks_free(t);
     return FMT_REFUSED;
   }
+
   var all: Buf* = buf_new(slen(text) + 64);
   var f: Fmt;
   setup(&f, text, t, all);

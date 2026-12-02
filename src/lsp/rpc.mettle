@@ -32,17 +32,20 @@ export fn rpc_fill() -> bool {
 fn header_length(head: string) -> int64 {
   var i: int64 = 0;
   var n: int64 = (int64)head.length;
+
   while (i < n) {
     var e: int64 = s_find_from(head, "\r\n", i);
     if (e < 0) {
       e = n;
     }
+
     var line: string = s_sub(head, i, e);
     if (s_starts_nocase(line, "content-length:")) {
       return s_to_int(s_trim(s_from(line, 15)));
     }
     i = e + 2;
   }
+
   return -1;
 }
 
@@ -53,6 +56,7 @@ export fn rpc_next(body: Buf*) -> bool {
   if (he < 0) {
     return false;
   }
+
   var len: int64 = header_length(s_sub(all, 0, he));
   var start: int64 = he + 4;
   if (len < 0) {
@@ -62,6 +66,7 @@ export fn rpc_next(body: Buf*) -> bool {
   if (g_in->len - start < len) {
     return false;
   }
+
   buf_clear(body);
   buf_bytes(body, &g_in->data[start], len);
   rpc_consume(start + len);
@@ -106,12 +111,14 @@ export fn rpc_error(id: JNode*, code: int64, msg: string) {
   jw_kstr(&w, "jsonrpc", "2.0");
   jw_key(&w, "id");
   jw_node(&w, id);
+
   jw_key(&w, "error");
   jw_obj(&w);
   jw_kint(&w, "code", code);
   jw_kstr(&w, "message", msg);
   jw_end_obj(&w);
   jw_end_obj(&w);
+
   rpc_send(buf_view(b));
   buf_free(b);
 }

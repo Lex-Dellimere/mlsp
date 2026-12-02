@@ -47,13 +47,16 @@ fn check_file(path: string) {
   if (b == 0) {
     return;
   }
+
   g_files = g_files + 1;
   var text: string = buf_view(b);
   var t: Toks* = lex(text);
   g_toks = g_toks + t->n;
+
   var pos: int64 = 0;
   var i: int64 = 0;
   var ncode: int64 = 0;
+
   while (i < t->n) {
     var k: Tok* = &t->t[i];
     if (k->len <= 0) {
@@ -68,6 +71,7 @@ fn check_file(path: string) {
       fail(path, "gap", pos);
       break;
     }
+
     if (!tok_is_comment(k)) {
       if (ncode >= t->ncode || t->code[ncode] != i) {
         fail(path, "code index", k->start);
@@ -75,9 +79,11 @@ fn check_file(path: string) {
       }
       ncode = ncode + 1;
     }
+
     pos = k->start + k->len;
     i = i + 1;
   }
+
   if (i == t->n) {
     if (pos > slen(text)) {
       fail(path, "past end", pos);
@@ -87,6 +93,7 @@ fn check_file(path: string) {
       fail(path, "code count", 0);
     }
   }
+
   toks_free(t);
   buf_free(b);
 }
@@ -95,6 +102,7 @@ fn walk(dir: string) {
   var names: Vec* = vec_new();
   var kinds: Vec* = vec_new();
   sys_list_dir(dir, names, kinds);
+
   var i: int64 = 0;
   while (i < names->len) {
     var nm: string* = (string*)vec_get(names, i);
@@ -106,10 +114,12 @@ fn walk(dir: string) {
     } else if (s_ends(*nm, ".mettle")) {
       check_file(full);
     }
+
     s_free(full);
     s_free(*nm);
     i = i + 1;
   }
+
   vec_free(names);
   vec_free(kinds);
 }
@@ -123,6 +133,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     var fx: string = s_cat(root, "/tests/fixtures");
     walk(fx);
   }
+
   var a: int32 = 1;
   while (a < argc) {
     var p: uint8* = (uint8*)argv[a];
@@ -130,9 +141,11 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     while (p[n] != (uint8)0) {
       n = n + 1;
     }
+
     walk(sv(p, n));
     a = a + 1;
   }
+
   var b: Buf* = buf_new(64);
   buf_int(b, g_files);
   buf_str(b, " files, ");
@@ -140,8 +153,10 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   buf_str(b, " tokens, ");
   buf_int(b, g_bad);
   buf_str(b, " failures\n");
+
   say(buf_view(b));
   buf_free(b);
+
   if (g_bad > 0 || g_files == 0) {
     return 1;
   }

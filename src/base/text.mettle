@@ -67,6 +67,7 @@ export fn buf_str(b: Buf*, s: string) {
 export fn buf_int(b: Buf*, v: int64) {
   var tmp: uint8[24];
   var n: int64 = v;
+
   if (n < 0) {
     buf_byte(b, 45);
     n = -n;
@@ -76,11 +77,13 @@ export fn buf_int(b: Buf*, v: int64) {
     tmp[0] = (uint8)48;
     i = 1;
   }
+
   while (n > 0) {
     tmp[i] = (uint8)(48 + n % 10);
     n = n / 10;
     i = i + 1;
   }
+
   while (i > 0) {
     i = i - 1;
     buf_byte(b, (int32)tmp[i]);
@@ -96,6 +99,7 @@ export fn buf_splice(b: Buf*, start: int64, end: int64, s: string) {
   var n: int64 = (int64)s.length;
   var removed: int64 = end - start;
   var grow: int64 = n - removed;
+
   if (grow > 0) {
     buf_reserve(b, grow);
   }
@@ -103,6 +107,7 @@ export fn buf_splice(b: Buf*, start: int64, end: int64, s: string) {
   if (tail > 0 && grow != 0) {
     memmove(&b->data[start + n], &b->data[end], tail);
   }
+
   if (n > 0) {
     memcpy(&b->data[start], s.chars, n);
   }
@@ -139,12 +144,14 @@ export fn s_sub(s: string, start: int64, end: int64) -> string {
   var n: int64 = (int64)s.length;
   var a: int64 = start;
   var e: int64 = end;
+
   if (a < 0) {
     a = 0;
   }
   if (e > n) {
     e = n;
   }
+
   if (e <= a) {
     return sv(s.chars, 0);
   }
@@ -206,11 +213,13 @@ export fn s_find_from(s: string, needle: string, from: int64) -> int64 {
   if (m == 0) {
     return from;
   }
+
   var first: uint8 = needle.chars[0];
   var i: int64 = from;
   if (i < 0) {
     i = 0;
   }
+
   while (i + m <= n) {
     if (s.chars[i] == first) {
       if (memcmp(&s.chars[i], needle.chars, m) == 0) {
@@ -219,6 +228,7 @@ export fn s_find_from(s: string, needle: string, from: int64) -> int64 {
     }
     i = i + 1;
   }
+
   return -1;
 }
 
@@ -318,15 +328,18 @@ export fn s_to_int(s: string) -> int64 {
   var i: int64 = 0;
   var n: int64 = (int64)s.length;
   var neg: bool = false;
+
   if (n > 0 && s_at(s, 0) == 45) {
     neg = true;
     i = 1;
   }
+
   var v: int64 = 0;
   while (i < n && ch_digit(s_at(s, i))) {
     v = v * 10 + (int64)(s_at(s, i) - 48);
     i = i + 1;
   }
+
   if (neg) {
     return -v;
   }

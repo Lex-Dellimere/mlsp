@@ -30,6 +30,7 @@ export fn res_type_of(fi: FileIndex*, first_token: int64, end_token: int64,
   if (fi == 0) {
     return fi;
   }
+
   rs_begin_request(fi, offset);
   var result: RsResult;
   var result_file: FileIndex* = fi;
@@ -38,6 +39,7 @@ export fn res_type_of(fi: FileIndex*, first_token: int64, end_token: int64,
     buf_str(out, result.text);
     result_file = result.scope_file;
   }
+
   rs_end_request();
   return result_file;
 }
@@ -55,16 +57,19 @@ fn rs_decl_at_token(fi: FileIndex*, token: int64) -> Decl* {
   var before: int64 = rs_prev_token(fi, token);
   var top: Decl* = rs_top_decl_at(fi, start);
   var decl: Decl* = 0;
+
   if (top != 0) {
     decl = rs_find_nested_by_name_start(top, start);
   }
   if (decl == 0) {
     decl = rs_import_list_decl(fi, start);
   }
+
   rs_seen_from = start;
   if (decl != 0) {
     return decl;
   }
+
   if (rs_is_member_dot(fi, before)) {
     return rs_member_decl_at(fi, before, token);
   }
@@ -72,12 +77,14 @@ fn rs_decl_at_token(fi: FileIndex*, token: int64) -> Decl* {
     rs_eval_label(fi, token, &member);
     return rs_field_or_none(member.decl);
   }
+
   if (rs_punct_byte(fi, before) == 64) {
     return 0;
   }
   if (rs_is_word(fi, token, "this")) {
     return rs_this_struct(fi);
   }
+
   return rs_lookup_name(fi, token);
 }
 
@@ -108,11 +115,13 @@ fn rs_dot_before_offset(fi: FileIndex*, offset: int64) -> int64 {
 
 fn rs_push_file_decls(file: FileIndex*, out: Vec*, only_public: bool) {
   var i: int64 = 0;
+
   while (i < file->decls->len) {
     var decl: Decl* = (Decl*)vec_get(file->decls, i);
     var skip: bool = decl->kind == K_IMPL ||
         (only_public && file->has_exports && !decl->exported);
     var j: int64 = 0;
+
     if (!skip) {
       vec_push(out, (rawptr)decl);
     }
@@ -136,6 +145,7 @@ fn rs_push_functions(head: string, out: Vec*) {
   var prefix: string = rs_arena_concat(head, "_");
   var files: Vec* = rs_program_files();
   var i: int64 = 0;
+
   while (slen(head) > 0 && i < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, i);
     var j: int64 = 0;
@@ -157,6 +167,7 @@ fn rs_push_functions(head: string, out: Vec*) {
 fn rs_collect_members(receiver: RsResult*, out: Vec*) {
   var resolved: RsResult;
   var want: int32 = K_STRUCT;
+
   if (receiver->kind == RS_MODULE) {
     rs_push_file_decls(receiver->scope_file, out, true);
   } else if (receiver->kind == RS_VALUE || receiver->kind == RS_TYPE) {
@@ -177,6 +188,7 @@ export fn res_members(fi: FileIndex*, offset: int64, out: Vec*) {
   if (fi == 0) {
     return;
   }
+
   rs_begin_request(fi, offset);
   var dot: int64 = rs_dot_before_offset(fi, offset);
   var start: int64 = -1;
@@ -184,11 +196,13 @@ export fn res_members(fi: FileIndex*, offset: int64, out: Vec*) {
     rs_seen_from = rs_token_start(fi, dot);
     start = rs_chain_start(fi, dot);
   }
+
   if (start >= 0) {
     var receiver: RsResult;
     rs_eval_chain(fi, start, dot, &receiver);
     rs_collect_members(&receiver, out);
   }
+
   rs_end_request();
 }
 
@@ -207,11 +221,13 @@ fn rs_push_locals(fi: FileIndex*, offset: int64, out: Vec*) {
   var fn_decl: Decl* = rs_function_at(fi, offset);
   var base: int64 = out->len;
   var phase: int64 = 0;
+
   while (fn_decl != 0 && phase < 2) {
     var decls: Vec* = fn_decl->locals;
     if (phase == 1) {
       decls = fn_decl->params;
     }
+
     var i: int64 = decls->len - 1;
     while (i >= 0) {
       var candidate: Decl* = (Decl*)vec_get(decls, i);
@@ -241,6 +257,7 @@ fn rs_push_generics(decl: Decl*, offset: int64, out: Vec*) {
 fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
                    level: int64) {
   var i: int64 = 0;
+
   while (level < 128 && i < fi->imports->len) {
     var import_info: Import* = (Import*)vec_get(fi->imports, i);
     var module: FileIndex* = 0;
@@ -248,6 +265,7 @@ fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
     if (slen(import_info->alias) == 0) {
       module = rs_file_for_path(import_info->resolved);
     }
+
     while (module != 0 && level == 0 && j < import_info->names->len) {
       var decl: Decl* = rs_name_in_file(module,
           ((Decl*)vec_get(import_info->names, j))->name, false);
@@ -256,6 +274,7 @@ fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
       }
       j = j + 1;
     }
+
     if (module != 0 && import_info->names->len == 0 &&
         !vec_has(seen, (rawptr)module)) {
       vec_push(seen, (rawptr)module);
@@ -270,6 +289,7 @@ export fn res_visible(fi: FileIndex*, offset: int64, out: Vec*) {
   if (fi == 0) {
     return;
   }
+
   rs_begin_request(fi, offset);
   var fn_decl: Decl* = rs_function_at(fi, offset);
   rs_push_locals(fi, offset, out);
@@ -279,18 +299,21 @@ export fn res_visible(fi: FileIndex*, offset: int64, out: Vec*) {
   }
   rs_push_generics(rs_top_decl_at(fi, offset), offset, out);
   rs_push_file_decls(fi, out, false);
+
   rs_program_files();
   var seen: Vec* = vec_new();
   var listed: Vec* = vec_new();
   var i: int64 = 0;
   vec_push(seen, (rawptr)fi);
   rs_push_imports(fi, out, seen, listed, 0);
+
   while (i < listed->len) {
     if (!vec_has(out, vec_get(listed, i))) {
       vec_push(out, vec_get(listed, i));
     }
     i = i + 1;
   }
+
   vec_free(seen);
   vec_free(listed);
   rs_end_request();
@@ -311,11 +334,13 @@ export fn res_call_at(fi: FileIndex*, offset: int64,
   if (fi == 0) {
     return 0;
   }
+
   rs_begin_request(fi, offset);
   var decl: Decl* = 0;
   var start_token: int64 = rs_token_floor(fi, offset - 1);
   var attempts: int64 = 0;
   var callee: RsResult;
+
   while (decl == 0 && start_token >= 0 && attempts < 16) {
     var commas: int64 = 0;
     var open_paren: int64 = rs_open_call_paren(fi, start_token, &commas);
@@ -325,9 +350,11 @@ export fn res_call_at(fi: FileIndex*, offset: int64,
     if (decl != 0) {
       *arg_index = commas;
     }
+
     start_token = rs_prev_token(fi, open_paren);
     attempts = attempts + 1;
   }
+
   rs_end_request();
   return decl;
 }

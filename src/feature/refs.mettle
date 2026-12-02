@@ -79,10 +79,12 @@ fn rf_add(v: Vec*, seen: Map*, path: string) {
 fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
   var v: Vec* = vec_new();
   var seen: Map* = map_new(64);
+
   if (!j->local) {
     rf_add(v, seen, fi->path);
   }
   rf_add(v, seen, j->path);
+
   if (!j->local) {
     var prog: Vec* = idx_program(fi);
     var i: int64 = 0;
@@ -90,6 +92,7 @@ fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
       rf_add(v, seen, ((FileIndex*)vec_get(prog, i))->path);
       i = i + 1;
     }
+
     var ws: Vec* = vec_new();
     idx_workspace(ws);
     i = 0;
@@ -99,6 +102,7 @@ fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
     }
     vec_free(ws);
   }
+
   map_free(seen);
   return v;
 }
@@ -219,10 +223,12 @@ fn rf_emit(j: RfJob*, w: JW*, fi: FileIndex*, t: Tok*, text: string) {
   if (rf_is_method_of(j, text)) {
     b = t->start + slen(j->name);
   }
+
   if (!j->rename) {
     ft_location(w, fi, t->start, b);
     return;
   }
+
   var nt: Buf* = buf_new(64);
   defer buf_free(nt);
   rf_new_text(j, nt, text);
@@ -254,6 +260,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
   if (fi == 0 || s_find(fi->text, needle) < 0) {
     return;
   }
+
   var tk: Toks* = fi->toks;
   var open: bool = false;
   var loose: bool = false;
@@ -264,6 +271,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
     if (t->kind != T_IDENT) {
       continue;
     }
+
     var text: string = tok_text(fi->text, t);
     if (!rf_wanted(j, text)) {
       continue;
@@ -272,6 +280,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
       loose = loose || rf_loose_key(j, fi, i - 1, t);
       continue;
     }
+
     if (j->rename && !open) {
       open = rf_open(j, w, fi);
       if (!open) {
@@ -280,6 +289,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
     }
     rf_emit(j, w, fi, t, text);
   }
+
   if (open) {
     jw_end_arr(w);
   }
@@ -292,6 +302,7 @@ fn rf_run(j: RfJob*, w: JW*, files: Vec*) {
     rf_file(j, w, rf_file_at(files, i));
     i = i + 1;
   }
+
   i = 0;
   while (i < files->len) {
     free(vec_get(files, i));
@@ -305,6 +316,7 @@ export fn feat_references(params: JNode*, out: Buf*) -> bool {
   if (fi == 0) {
     return rf_null(out);
   }
+
   var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
   var w: JW = jw_new(out);
   jw_arr(&w);
@@ -313,9 +325,11 @@ export fn feat_references(params: JNode*, out: Buf*) -> bool {
     var ctx: JNode* = j_get(params, "context");
     j->decl_too = j_get(ctx, "includeDeclaration") == 0 ||
                   j_bool(ctx, "includeDeclaration");
+
     rf_run(j, &w, rf_files(j, fi));
     rf_job_free(j);
   }
+
   jw_end_arr(&w);
   return true;
 }
@@ -325,6 +339,7 @@ export fn feat_prepare_rename(params: JNode*, out: Buf*) -> bool {
   if (fi == 0) {
     return rf_null(out);
   }
+
   var off: int64 = ft_offset(fi, params);
   var ti: int64 = res_tok_at(fi, off);
   var d: Decl* = 0;
@@ -334,17 +349,20 @@ export fn feat_prepare_rename(params: JNode*, out: Buf*) -> bool {
   if (ti < 0 || !rf_renamable(d)) {
     return rf_null(out);
   }
+
   var t: Tok* = &fi->toks->t[ti];
   var text: string = tok_text(fi->text, t);
   if (!rf_cursor_ok(d, text)) {
     return rf_null(out);
   }
+
   var a: int64 = t->start;
   var b: int64 = a + t->len;
   if (slen(d->mname) > 0 && s_eq(text, d->name)) {
     a = a + rf_mstart(d->name, d->mname, d->is_ptr_method);
     b = a + slen(d->mname);
   }
+
   var w: JW = jw_new(out);
   ft_range(&w, fi, a, b);
   return true;
@@ -355,6 +373,7 @@ export fn feat_rename(params: JNode*, out: Buf*) -> bool {
   if (fi == 0) {
     return rf_null(out);
   }
+
   var off: int64 = ft_offset(fi, params);
   var new_name: string = j_str(params, "newName");
   var ti: int64 = res_tok_at(fi, off);
@@ -366,10 +385,12 @@ export fn feat_rename(params: JNode*, out: Buf*) -> bool {
       !rf_cursor_ok(d, tok_text(fi->text, &fi->toks->t[ti]))) {
     return rf_null(out);
   }
+
   var j: RfJob* = rf_job_new(d);
   j->rename = true;
   j->decl_too = true;
   j->newname = new_name;
+
   var tmp: Buf* = buf_new(1024);
   defer buf_free(tmp);
   var w: JW = jw_new(tmp);
@@ -379,11 +400,13 @@ export fn feat_rename(params: JNode*, out: Buf*) -> bool {
   rf_run(j, &w, rf_files(j, fi));
   jw_end_obj(&w);
   jw_end_obj(&w);
+
   var ok: bool = !j->bad;
   rf_job_free(j);
   if (!ok) {
     return rf_null(out);
   }
+
   buf_str(out, buf_view(tmp));
   return true;
 }

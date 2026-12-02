@@ -92,6 +92,7 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   var old: string = doc_text(d);
   var fresh: Buf* = buf_new(slen(old) + 64);
   defer buf_free(fresh);
@@ -99,11 +100,13 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   var now: string = buf_view(fresh);
   if (s_eq(old, now)) {
     buf_str(out, "[]");
     return true;
   }
+
   var head: int64 = ff_head(old, now);
   var tail: int64 = ff_tail(old, now, head);
   ff_edit(out, d, head, slen(old) - tail,
@@ -117,11 +120,13 @@ export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   var range: JNode* = j_get(params, "range");
   var lo: int64 = ff_offset(d, j_get(range, "start"));
   var hi: int64 = ff_offset(d, j_get(range, "end"));
   var rs: int64 = 0;
   var re: int64 = 0;
+
   var old: string = doc_text(d);
   var fresh: Buf* = buf_new(slen(old) + 64);
   defer buf_free(fresh);
@@ -129,10 +134,12 @@ export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   if (s_eq(s_sub(old, rs, re), buf_view(fresh))) {
     buf_str(out, "[]");
     return true;
   }
+
   ff_edit(out, d, rs, re, buf_view(fresh));
   return true;
 }

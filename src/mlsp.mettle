@@ -27,6 +27,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
       say("\n");
       return 0;
     }
+
     if (s_eq(a, "--help") || s_eq(a, "-h")) {
       say("usage: mlsp [--stdio]\n");
       say("a language server for mettle, spoken over stdin and stdout\n");
@@ -34,5 +35,6 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     }
     i = i + 1;
   }
+
   return server_run();
 }

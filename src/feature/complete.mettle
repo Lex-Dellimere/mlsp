@@ -41,6 +41,7 @@ struct CpOut {
 fn cp_squash(b: Buf*, s: string) {
   var gap: bool = false;
   var i: int64 = 0;
+
   while (i < slen(s)) {
     var c: int32 = s_at(s, i);
     if (ch_space(c)) {
@@ -72,11 +73,13 @@ fn cp_add(o: CpOut*, label: string, kind: int64, sig: string) {
       map_has(o->seen, label)) {
     return;
   }
+
   map_put(o->seen, label, (rawptr)o);
   o->n = o->n + 1;
   jw_obj(o->w);
   jw_kstr(o->w, "label", label);
   jw_kint(o->w, "kind", kind);
+
   buf_clear(o->tmp);
   cp_squash(o->tmp, sig);
   if (o->tmp->len > 0) {
@@ -125,6 +128,7 @@ fn cp_keywords(o: CpOut*) {
   cp_add_words(o, "fn for if impl import import_str match method", k);
   cp_add_words(o, "new private return struct switch this trait", k);
   cp_add_words(o, "var where while workgroup", k);
+
   k = ft_item_kind(K_TYPE);
   cp_add_words(o, "int8 int16 int32 int64 uint8 uint16 uint32 uint64", k);
   cp_add_words(o, "float32 float64 string bool char cstring rawptr", k);
@@ -176,12 +180,14 @@ fn cp_inside(t: Tok*, off: int64) -> bool {
   var text: bool = k == T_LINE_COMMENT || k == T_BLOCK_COMMENT ||
     k == T_CHAR || k == T_STR || k == T_STR_BEGIN || k == T_STR_MID ||
     k == T_STR_END;
+
   if (!text || off > end) {
     return false;
   }
   if (off < end || k == T_LINE_COMMENT) {
     return true;
   }
+
   return (t->flags & F_UNTERM) != 0 &&
     (k == T_BLOCK_COMMENT || k == T_STR || k == T_STR_END);
 }
@@ -192,9 +198,11 @@ fn cp_returns(fi: FileIndex*, j: int64) -> bool {
   var p: int64 = cp_prev_code(ts, j - 1);
   var depth: int64 = 0;
   var n: int64 = 0;
+
   if (!cp_punct(fi, p, ")")) {
     return false;
   }
+
   while (p >= 0 && n < 256) {
     if (cp_punct(fi, p, ")")) {
       depth = depth + 1;
@@ -207,6 +215,7 @@ fn cp_returns(fi: FileIndex*, j: int64) -> bool {
     p = cp_prev_code(ts, p - 1);
     n = n + 1;
   }
+
   var q: int64 = cp_prev_code(ts, p - 1);
   var r: int64 = cp_prev_code(ts, q - 1);
   return depth == 0 && (cp_punct(fi, q, ">") || cp_word(fi, q, "fn", "Fn") ||
@@ -220,9 +229,11 @@ fn cp_context(fi: FileIndex*, off: int64, c: CpCtx*) {
   c->off = off;
   c->dot = -1;
   c->start = off;
+
   while (c->start > 0 && ch_ident(s_at(fi->text, c->start - 1))) {
     c->start = c->start - 1;
   }
+
   if (i >= 0 && cp_inside(&ts->t[i], off)) {
     c->mode = CP_NONE;
     var j0: int64 = cp_prev_code(ts, i - 1);
@@ -232,10 +243,12 @@ fn cp_context(fi: FileIndex*, off: int64, c: CpCtx*) {
     }
     return;
   }
+
   if (c->start < off && ch_digit(s_at(fi->text, c->start))) {
     c->mode = CP_NONE;
     return;
   }
+
   var j: int64 = cp_prev_code(ts, cp_tok_before(ts, c->start));
   var dot: bool = cp_punct(fi, j, ".") ||
     (cp_punct(fi, j, "->") && !cp_returns(fi, j));
@@ -331,6 +344,7 @@ fn cp_scan(o: CpOut*, path: string, std: bool) {
   if (sys_list_dir(path, names, kinds)) {
     cp_sort(names, kinds);
   }
+
   while (i < names->len) {
     var nm: string* = (string*)vec_get(names, i);
     cp_entry(o, *nm, (int64)vec_get(kinds, i), std);
@@ -338,6 +352,7 @@ fn cp_scan(o: CpOut*, path: string, std: bool) {
     free(nm);
     i = i + 1;
   }
+
   vec_free(names);
   vec_free(kinds);
 }
@@ -353,15 +368,18 @@ fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
   var f: string = s_cat(ddir, "/mettle.deps");
   var src: Buf* = 0;
   var i: int64 = 0;
+
   if (sys_is_file(f)) {
     src = sys_read_file(f);
   }
   s_free(f);
+
   while (src != 0 && i < src->len) {
     var e: int64 = s_find_from(buf_view(src), "\n", i);
     if (e < 0) {
       e = src->len;
     }
+
     var t: string = s_trim(s_sub(buf_view(src), i, e));
     var eq: int64 = s_find_byte(t, 61);
     var name: string = s_trim(s_sub(t, 0, eq));
@@ -371,6 +389,7 @@ fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
     if (eq < 1 || s_at(t, 0) == 35 || slen(value) == 0) {
       continue;
     }
+
     if (slen(rel) == 0) {
       cp_add_owned(o, s_cat(name, "/"), CP_FOLDER);
     } else if (s_eq(name, s_sub(rel, 0, cut)) && sys_is_abs(value)) {
@@ -381,6 +400,7 @@ fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
       s_free(base);
     }
   }
+
   buf_free(src);
 }
 
@@ -391,6 +411,7 @@ fn cp_deps(o: CpOut*, path: string, rel: string) {
     s_free(real);
     real = s_dup(path);
   }
+
   var top: string = cp_dir_of(real);
   var cur: string = top;
   var go: bool = true;
@@ -402,6 +423,7 @@ fn cp_deps(o: CpOut*, path: string, rel: string) {
       cur = s_sub(cur, 0, k);
     }
   }
+
   s_free(real);
   s_free(top);
 }
@@ -414,6 +436,7 @@ fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
   var paths: Vec* = cfg_import_paths();
   var i: int64 = 0;
   o->prefix = s_from(typed, cut);
+
   if (sys_is_abs(rel)) {
     cp_scan(o, rel, false);
     return;
@@ -423,10 +446,12 @@ fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
   } else if (s_starts(rel, "std/") && slen(cfg_stdlib()) > 0) {
     cp_scan_in(o, cfg_stdlib(), rel, true);
   }
+
   cp_deps(o, fi->path, rel);
   var own: string = cp_dir_of(fi->path);
   cp_scan_in(o, own, rel, false);
   s_free(own);
+
   while (paths != 0 && i < paths->len) {
     var p: string = *(string*)vec_get(paths, i);
     if (slen(p) > 0) {
@@ -434,6 +459,7 @@ fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
     }
     i = i + 1;
   }
+
   if (cfg_roots() != 0 && slen(cfg_first_root()) > 0) {
     cp_scan_in(o, cfg_first_root(), rel, false);
   }
@@ -460,11 +486,13 @@ export fn feat_completion(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "[]");
     return true;
   }
+
   var off: int64 = ft_offset(fi, params);
   var c: CpCtx;
   cp_context(fi, off, &c);
   var w: JW = jw_new(out);
   jw_arr(&w);
+
   if (c.mode != CP_NONE) {
     var o: CpOut;
     o.w = &w;
@@ -474,15 +502,18 @@ export fn feat_completion(params: JNode*, out: Buf*) -> bool {
     o.prefix = s_sub(fi->text, c.start, off);
     o.n = 0;
     cp_fill(fi, &c, &o);
+
     var i: int64 = 0;
     while (i < o.keep->len) {
       free(vec_get(o.keep, i));
       i = i + 1;
     }
+
     vec_free(o.keep);
     map_free(o.seen);
     buf_free(o.tmp);
   }
+
   jw_end_arr(&w);
   return true;
 }
@@ -508,6 +539,7 @@ fn cp_param(w: JW*, label: string, from: int64, text: string) -> int64 {
     jw_end_obj(w);
     return from;
   }
+
   jw_key(w, "label");
   jw_arr(w);
   jw_int(w, cp_u16(label, at));
@@ -521,6 +553,7 @@ fn cp_param(w: JW*, label: string, from: int64, text: string) -> int64 {
 fn cp_params(w: JW*, d: Decl*, label: string, tmp: Buf*) -> int64 {
   var at: int64 = s_find_byte(label, 40) + 1;
   var n: int64 = 0;
+
   if (d->kind == K_VARIANT) {
     cp_squash(tmp, d->type_text);
     if (tmp->len > 0) {
@@ -529,12 +562,14 @@ fn cp_params(w: JW*, d: Decl*, label: string, tmp: Buf*) -> int64 {
     }
     return n;
   }
+
   while (n < d->params->len) {
     buf_clear(tmp);
     cp_squash(tmp, ((Decl*)vec_get(d->params, n))->sig);
     at = cp_param(w, label, at, buf_view(tmp));
     n = n + 1;
   }
+
   return n;
 }
 
@@ -545,14 +580,17 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
   if (fi != 0) {
     d = res_call_at(fi, ft_offset(fi, params), &arg);
   }
+
   if (d == 0) {
     buf_str(out, "null");
     return true;
   }
+
   var label: Buf* = buf_new(256);
   var tmp: Buf* = buf_new(128);
   var w: JW = jw_new(out);
   cp_squash(label, d->sig);
+
   jw_obj(&w);
   jw_key(&w, "signatures");
   jw_arr(&w);
@@ -560,11 +598,13 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
   jw_kstr(&w, "label", buf_view(label));
   jw_key(&w, "parameters");
   jw_arr(&w);
+
   var n: int64 = cp_params(&w, d, buf_view(label), tmp);
   jw_end_arr(&w);
   jw_end_obj(&w);
   jw_end_arr(&w);
   jw_kint(&w, "activeSignature", 0);
+
   if (arg >= n) {
     arg = n - 1;
   }
@@ -573,6 +613,7 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
   }
   jw_kint(&w, "activeParameter", arg);
   jw_end_obj(&w);
+
   buf_free(label);
   buf_free(tmp);
   return true;

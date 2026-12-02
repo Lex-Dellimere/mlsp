@@ -59,6 +59,7 @@ fn st_key(p: string) -> string {
 fn st_build(path: string, d: Doc*) -> FileIndex* {
   var np: string = sys_norm_path(path);
   var fi: FileIndex* = 0;
+
   if (d != 0) {
     fi = idx_parse(np, doc_text(d), d->gen);
   } else if (sys_is_file(np)) {
@@ -68,6 +69,7 @@ fn st_build(path: string, d: Doc*) -> FileIndex* {
       buf_free(b);
     }
   }
+
   s_free(np);
   return fi;
 }
@@ -77,12 +79,14 @@ fn st_rebuild(e: StEnt*, d: Doc*) -> FileIndex* {
   var fi: FileIndex* = st_build(e->fi->path, d);
   fi_free(e->fi);
   st_epoch = st_epoch + 1;
+
   if (fi == 0) {
     map_del(st_files, e->key);
     s_free(e->key);
     free(e);
     return 0;
   }
+
   e->fi = fi;
   e->mtime = mt;
   e->checked = sys_now_ms();
@@ -98,10 +102,12 @@ fn st_refresh(e: StEnt*) -> FileIndex* {
   if (want != e->fi->gen) {
     return st_rebuild(e, d);
   }
+
   var now: int64 = sys_now_ms();
   if (d != 0 || now - e->checked < 1000) {
     return e->fi;
   }
+
   e->checked = now;
   if (sys_mtime(e->fi->path) == e->mtime) {
     return e->fi;
@@ -117,12 +123,14 @@ export fn idx_get(path: string) -> FileIndex* {
     s_free(key);
     return st_refresh(e);
   }
+
   var mt: int64 = sys_mtime(path);
   var fi: FileIndex* = st_build(path, doc_by_path(path));
   if (fi == 0) {
     s_free(key);
     return 0;
   }
+
   e = new StEnt;
   e->key = key;
   e->fi = fi;
@@ -170,12 +178,14 @@ fn st_cand(base: string) -> string {
   if (s_ends(base, ".mettle")) {
     return s_dup("");
   }
+
   var with_ext: string = s_cat(base, ".mettle");
   var r: string = s_dup("");
   if (sys_is_file(with_ext)) {
     s_free(r);
     r = st_real(with_ext);
   }
+
   s_free(with_ext);
   return r;
 }
@@ -228,6 +238,7 @@ fn st_dep_line(b: Buf*, mains: Buf*, line: string, dir: string, ip: string) {
     pname = s_sub(ip, 0, cut);
     rest = s_from(ip, cut + 1);
   }
+
   var value: string = s_trim(s_from(t, eq + 1));
   if (eq < 0 || s_at(t, 0) == 35 || slen(value) == 0) {
     return;
@@ -235,11 +246,13 @@ fn st_dep_line(b: Buf*, mains: Buf*, line: string, dir: string, ip: string) {
   if (!s_eq(s_trim(s_sub(t, 0, eq)), pname)) {
     return;
   }
+
   var base: string = s_dup(value);
   if (!sys_is_abs(value)) {
     s_free(base);
     base = st_join(dir, value);
   }
+
   st_put(b, base, rest, "");
   if (mains != 0) {
     st_put(mains, base, pname, "");
@@ -257,6 +270,7 @@ fn st_dep_file(b: Buf*, mains: Buf*, dir: string, ip: string) {
   if (src == 0) {
     return;
   }
+
   var text: string = buf_view(src);
   var i: int64 = 0;
   while (i < slen(text)) {
@@ -267,6 +281,7 @@ fn st_dep_file(b: Buf*, mains: Buf*, dir: string, ip: string) {
     st_dep_line(b, mains, s_sub(text, i, e), dir, ip);
     i = e + 1;
   }
+
   buf_free(src);
 }
 
@@ -276,6 +291,7 @@ fn st_deps(b: Buf*, mains: Buf*, from: string, ip: string) {
   var top: string = st_dir(real);
   var cur: string = top;
   var go: bool = true;
+
   while (go) {
     st_dep_file(b, mains, cur, ip);
     var k: int64 = s_rfind_byte(cur, 47);
@@ -284,6 +300,7 @@ fn st_deps(b: Buf*, mains: Buf*, from: string, ip: string) {
       cur = s_sub(cur, 0, k);
     }
   }
+
   s_free(real);
   s_free(top);
 }
@@ -294,9 +311,11 @@ fn st_rest(b: Buf*, from: string, ip: string) {
     mains = buf_new(256);
   }
   st_deps(b, mains, from, ip);
+
   var dir: string = st_dir(from);
   st_put(b, dir, ip, "");
   s_free(dir);
+
   var v: Vec* = cfg_import_paths();
   var i: int64 = 0;
   while (v != 0 && i < v->len) {
@@ -305,6 +324,7 @@ fn st_rest(b: Buf*, from: string, ip: string) {
     }
     i = i + 1;
   }
+
   if (cfg_roots() != 0 && slen(cfg_first_root()) > 0) {
     st_put(b, cfg_first_root(), ip, "");
   }
@@ -322,6 +342,7 @@ fn st_find(from: string, ip: string) -> string {
   if (sys_is_abs(ip)) {
     return st_cand(ip);
   }
+
   var b: Buf* = buf_new(1024);
   st_std(b, ip);
   var r: string = st_first(b);
@@ -331,6 +352,7 @@ fn st_find(from: string, ip: string) -> string {
     st_rest(b, from, ip);
     r = st_first(b);
   }
+
   buf_free(b);
   return r;
 }
@@ -349,6 +371,7 @@ export fn idx_resolve_import(fi: FileIndex*, im: Import*) -> string {
   if (slen(im->resolved) > 0 || !st_guard_ok(im->guard)) {
     return im->resolved;
   }
+
   var ip: string = sys_norm_path(im->path);
   var r: string = st_find(fi->path, ip);
   s_free(ip);
@@ -356,6 +379,7 @@ export fn idx_resolve_import(fi: FileIndex*, im: Import*) -> string {
     s_free(r);
     return im->resolved;
   }
+
   s_free(im->resolved);
   im->resolved = r;
   return r;
@@ -369,11 +393,13 @@ fn st_follow(cur: FileIndex*, im: Import*, seen: Map*) {
     }
     return;
   }
+
   var k: string = st_key(p);
   if (map_has(seen, k)) {
     s_free(k);
     return;
   }
+
   var f: FileIndex* = idx_get(p);
   if (f == 0) {
     s_free(im->resolved);
@@ -382,6 +408,7 @@ fn st_follow(cur: FileIndex*, im: Import*, seen: Map*) {
     s_free(k);
     return;
   }
+
   map_put(seen, k, (rawptr)f);
   vec_push(st_prog, (rawptr)f);
 }
@@ -392,6 +419,7 @@ fn st_walk(root: FileIndex*) {
   st_prog_miss = false;
   map_put(seen, st_key(root->path), (rawptr)root);
   vec_push(st_prog, (rawptr)root);
+
   var h: int64 = 0;
   while (h < st_prog->len) {
     var cur: FileIndex* = (FileIndex*)vec_get(st_prog, h);
@@ -402,6 +430,7 @@ fn st_walk(root: FileIndex*) {
     }
     h = h + 1;
   }
+
   var j: int64 = 0;
   while (j < seen->cap) {
     if (seen->used[j] != (uint8)0) {
@@ -409,6 +438,7 @@ fn st_walk(root: FileIndex*) {
     }
     j = j + 1;
   }
+
   map_free(seen);
   st_prog_root = root;
   st_prog_epoch = st_epoch;
@@ -423,6 +453,7 @@ fn st_prog_ok(root: FileIndex*) -> bool {
   if (st_prog_miss && sys_now_ms() - st_prog_at >= 1000) {
     return false;
   }
+
   var i: int64 = 1;
   while (i < st_prog->len && st_prog_epoch == st_epoch) {
     idx_get(((FileIndex*)vec_get(st_prog, i))->path);
@@ -452,6 +483,7 @@ fn st_ws_add(path: string) {
     w->p = c.chars;
     map_put(st_ws_pool, c, (rawptr)w);
   }
+
   if (w->stamp != st_ws_stamp) {
     w->stamp = st_ws_stamp;
     vec_push(st_ws, (rawptr)w->p);
@@ -516,6 +548,7 @@ fn st_scan(dir: string, depth: int64) {
   var kinds: Vec* = vec_new();
   sys_list_dir(dir, names, kinds);
   st_sort(names, kinds);
+
   var i: int64 = 0;
   while (i < names->len) {
     var nm: string* = (string*)vec_get(names, i);
@@ -529,10 +562,12 @@ fn st_scan(dir: string, depth: int64) {
       st_scan(sub, depth + 1);
       s_free(sub);
     }
+
     s_free(*nm);
     free(nm);
     i = i + 1;
   }
+
   vec_free(names);
   vec_free(kinds);
 }
@@ -548,8 +583,10 @@ export fn idx_workspace(out: Vec*) {
       st_scan(*(string*)vec_get(roots, i), 0);
       i = i + 1;
     }
+
     st_ws_at = sys_now_ms();
   }
+
   var j: int64 = 0;
   while (j < st_ws->len) {
     vec_push(out, vec_get(st_ws, j));
@@ -561,6 +598,7 @@ export fn idx_shutdown() {
   if (st_files == 0) {
     return;
   }
+
   var i: int64 = 0;
   while (i < st_files->cap) {
     if (st_files->used[i] != (uint8)0) {
@@ -571,6 +609,7 @@ export fn idx_shutdown() {
     }
     i = i + 1;
   }
+
   i = 0;
   while (i < st_ws_pool->cap) {
     if (st_ws_pool->used[i] != (uint8)0) {
@@ -579,10 +618,12 @@ export fn idx_shutdown() {
     }
     i = i + 1;
   }
+
   map_free(st_files);
   map_free(st_ws_pool);
   vec_free(st_prog);
   vec_free(st_ws);
+
   st_files = 0;
   st_prog = 0;
   st_prog_root = 0;

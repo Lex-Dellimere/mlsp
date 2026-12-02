@@ -76,6 +76,7 @@ fn write_atomic(path: string, text: string) -> bool {
   if (slen(real) > 0) {
     target = real;
   }
+
   var tmp: string = temp_path(target);
   var ok: bool = sys_write_file(tmp, text);
   if (ok) {
@@ -85,6 +86,7 @@ fn write_atomic(path: string, text: string) -> bool {
   if (!ok) {
     sys_remove(tmp);
   }
+
   s_free(tmp);
   s_free(real);
   return ok;
@@ -107,12 +109,14 @@ fn format_file(run: Run*, path: string) {
     fail(run, path, ": cannot read");
     return;
   }
+
   var out: Buf* = buf_new(src->len + 64);
   if (fmt_text(buf_view(src), out) != FMT_OK) {
     fail(run, path, REFUSED);
   } else if (!s_eq(buf_view(src), buf_view(out))) {
     publish(run, path, out);
   }
+
   buf_free(src);
   buf_free(out);
 }
@@ -163,8 +167,10 @@ fn sort_entries(names: Vec*, kinds: Vec*) {
         swap(kinds, j, j - gap);
         j = j - gap;
       }
+
       i = i + 1;
     }
+
     gap = gap / 2;
   }
 }
@@ -187,6 +193,7 @@ fn entry(run: Run*, dir: string, name: string, kind: int64) {
   if (kind == ENT_DIR && skipped(dir, name)) {
     return;
   }
+
   var full: string = join(dir, name);
   if (kind == ENT_FILE) {
     format_file(run, full);
@@ -199,6 +206,7 @@ fn entry(run: Run*, dir: string, name: string, kind: int64) {
 fn walk(run: Run*, dir: string) {
   var names: Vec* = vec_new();
   var kinds: Vec* = vec_new();
+
   if (!sys_list_dir(dir, names, kinds)) {
     fail(run, dir, ": cannot read");
   } else {
@@ -209,6 +217,7 @@ fn walk(run: Run*, dir: string) {
       i = i + 1;
     }
   }
+
   free_names(names);
   vec_free(kinds);
 }
@@ -225,6 +234,7 @@ fn format_path(run: Run*, path: string) {
 
 fn read_stdin() -> Buf* {
   var b: Buf* = buf_new(65536);
+
   while (true) {
     buf_reserve(b, 65536);
     var n: int64 = sys_read(sys_stdin(), &b->data[b->len], 65536);
@@ -245,8 +255,10 @@ fn format_stdin() -> int32 {
     emit(2, "mfmt: ", "<stdin>", ": cannot read");
     return 2;
   }
+
   var out: Buf* = buf_new(src->len + 64);
   var code: int32 = 0;
+
   if (fmt_text(buf_view(src), out) != FMT_OK) {
     emit(2, "mfmt: ", "<stdin>", REFUSED);
     code = 2;
@@ -254,6 +266,7 @@ fn format_stdin() -> int32 {
     emit(2, "mfmt: ", "<stdout>", ": cannot write");
     code = 2;
   }
+
   buf_free(src);
   buf_free(out);
   return code;
@@ -278,6 +291,7 @@ fn option(run: Run*, a: string) -> int32 {
     run->from_stdin = true;
     return -1;
   }
+
   if (s_eq(a, "--help")) {
     usage(sys_stdout());
     return 0;
@@ -286,6 +300,7 @@ fn option(run: Run*, a: string) -> int32 {
     say(sys_stdout(), "mfmt 0.1.0\n");
     return 0;
   }
+
   emit(2, "mfmt: unknown option ", a, "");
   return 2;
 }
@@ -293,6 +308,7 @@ fn option(run: Run*, a: string) -> int32 {
 fn parse(run: Run*, argc: int32, argv: cstring*, paths: Vec*) -> int32 {
   var opts: bool = true;
   var i: int32 = 1;
+
   while (i < argc) {
     var a: string = cstr_view(argv[i]);
     if (opts && s_eq(a, "--")) {
@@ -307,6 +323,7 @@ fn parse(run: Run*, argc: int32, argv: cstring*, paths: Vec*) -> int32 {
     }
     i = i + 1;
   }
+
   return -1;
 }
 
@@ -316,6 +333,7 @@ fn run_paths(run: Run*, paths: Vec*) -> int32 {
     format_path(run, cstr_view((cstring)vec_get(paths, i)));
     i = i + 1;
   }
+
   if (run->errors > 0) {
     return 2;
   }
@@ -328,10 +346,12 @@ fn run_paths(run: Run*, paths: Vec*) -> int32 {
 fn main(argc: int32, argv: cstring*) -> int32 {
   var run: Run* = new Run;
   var paths: Vec* = vec_new();
+
   var code: int32 = parse(run, argc, argv, paths);
   if (code >= 0) {
     return code;
   }
+
   if (run->from_stdin) {
     if (paths->len > 0 || run->check) {
       say(2, "mfmt: --stdin takes no paths and no --check\n");
@@ -339,6 +359,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     }
     return format_stdin();
   }
+
   if (paths->len == 0) {
     usage(2);
     return 2;

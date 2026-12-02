@@ -49,6 +49,7 @@ export fn cfg_add_root(given: string) {
   if (slen(given) == 0) {
     return;
   }
+
   var p: string = sys_norm_path(given);
   var i: int64 = 0;
   while (i < g_roots->len) {
@@ -58,6 +59,7 @@ export fn cfg_add_root(given: string) {
     }
     i = i + 1;
   }
+
   vec_push(g_roots, str_box(p));
 }
 
@@ -86,6 +88,7 @@ fn search_path(name: string) -> string {
   var path: string = sys_getenv("PATH");
   var i: int64 = 0;
   var n: int64 = slen(path);
+
   while (i <= n) {
     var e: int64 = i;
     while (e < n && s_at(path, e) != sys_path_list_sep()) {
@@ -94,6 +97,7 @@ fn search_path(name: string) -> string {
     if (e < 0) {
       e = n;
     }
+
     var dir: string = s_sub(path, i, e);
     if (slen(dir) > 0) {
       var full: string = s_cat3(dir, "/", name);
@@ -105,6 +109,7 @@ fn search_path(name: string) -> string {
     }
     i = e + 1;
   }
+
   s_free(path);
   return s_dup("");
 }
@@ -131,6 +136,7 @@ fn stdlib_near(exe_dir: string) -> string {
     return real;
   }
   s_free(up);
+
   var local: string = s_cat(exe_dir, "/stdlib");
   probe = s_cat(local, "/std");
   ok = sys_is_dir(probe);
@@ -150,6 +156,7 @@ fn exe_dir_from_help(compiler: string) -> string {
   var a0: string = compiler;
   var a1: string = "help";
   var a2: string = "stdlib";
+
   vec_push(argv, &a0);
   vec_push(argv, &a1);
   vec_push(argv, &a2);
@@ -158,9 +165,11 @@ fn exe_dir_from_help(compiler: string) -> string {
   if (out == 0) {
     return s_dup("");
   }
+
   var text: string = buf_view(out);
   var k: int64 = s_find(text, "Doc: ");
   var r: string = s_dup("");
+
   if (k >= 0) {
     var e: int64 = s_find_from(text, "/../docs/", k);
     if (e < 0) {
@@ -171,6 +180,7 @@ fn exe_dir_from_help(compiler: string) -> string {
       r = s_dup(s_sub(text, k + 5, e));
     }
   }
+
   buf_free(out);
   return r;
 }
@@ -185,6 +195,7 @@ export fn cfg_set_compiler(given: string) {
     s_free(c);
     c = s_dup("mettle");
   }
+
   if (s_find_byte(c, 47) < 0 && s_find_byte(c, 92) < 0) {
     var exe: string = sys_exe_name(c);
     var found: string = search_path(exe);
@@ -196,6 +207,7 @@ export fn cfg_set_compiler(given: string) {
       s_free(found);
     }
   }
+
   g_compiler = c;
 }
 
@@ -205,10 +217,12 @@ export fn cfg_set_stdlib(given: string) {
     g_stdlib_given = true;
     return;
   }
+
   g_stdlib = s_dup("");
   if (slen(g_compiler) == 0) {
     return;
   }
+
   var real: string = sys_realpath(g_compiler);
   if (slen(real) > 0) {
     var dir: string = dir_of(real);
@@ -222,6 +236,7 @@ export fn cfg_set_stdlib(given: string) {
     s_free(found);
   }
   s_free(real);
+
   var exe_dir: string = exe_dir_from_help(g_compiler);
   if (slen(exe_dir) > 0) {
     var found2: string = stdlib_near(exe_dir);

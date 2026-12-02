@@ -186,12 +186,14 @@ fn lower(c: int32) -> int32 {
 export fn sys_norm_path(p: string) -> string {
   var d: string = s_dup(p);
   var i: int64 = 0;
+
   while (i < slen(d)) {
     if (s_at(d, i) == 92) {
       d.chars[i] = (uint8)47;
     }
     i = i + 1;
   }
+
   if (slen(d) >= 2 && s_at(d, 1) == 58 && s_at(d, 0) >= 97 &&
       s_at(d, 0) <= 122) {
     d.chars[0] = (uint8)(s_at(d, 0) - 32);
@@ -203,10 +205,12 @@ export fn sys_path_eq(a: string, b: string) -> bool {
   if (slen(a) != slen(b)) {
     return false;
   }
+
   var i: int64 = 0;
   while (i < slen(a)) {
     var x: int32 = lower(s_at(a, i));
     var y: int32 = lower(s_at(b, i));
+
     if (x == 92) {
       x = 47;
     }
@@ -218,6 +222,7 @@ export fn sys_path_eq(a: string, b: string) -> bool {
     }
     i = i + 1;
   }
+
   return true;
 }
 
@@ -268,6 +273,7 @@ fn handle_of(fds: int32*, i: int64) -> int64 {
 // reads stdin one chunk at a time, for a handle PeekNamedPipe refuses
 fn stdin_thread(arg: uint8*) -> uint32 {
   var h: int64 = w_GetStdHandle(-10);
+
   while (true) {
     w_WaitForSingleObject(g_in_taken, (uint32)4294967295);
     var got: uint32 = (uint32)0;
@@ -277,10 +283,12 @@ fn stdin_thread(arg: uint8*) -> uint32 {
       w_SetEvent(g_in_ready);
       return (uint32)0;
     }
+
     g_in_len = (int64)got;
     g_in_off = 0;
     w_SetEvent(g_in_ready);
   }
+
   return (uint32)0;
 }
 
@@ -301,16 +309,19 @@ fn stdin_take(buf: uint8*, n: int64) -> int64 {
   if (g_in_len < 0) {
     return 0;
   }
+
   var k: int64 = g_in_len - g_in_off;
   if (k > n) {
     k = n;
   }
+
   memmove(buf, &g_in_data[g_in_off], k);
   g_in_off = g_in_off + k;
   if (g_in_off >= g_in_len) {
     w_ResetEvent(g_in_ready);
     w_SetEvent(g_in_taken);
   }
+
   return k;
 }
 
@@ -328,13 +339,16 @@ fn peek_failed(h: int64) -> int32 {
 export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
   var start: int64 = sys_now_ms();
   var nap: int64 = 0;
+
   while (true) {
     var ready: int64 = 0;
     var i: int64 = 0;
+
     while (i < n) {
       var ev: int32 = 0;
       var avail: uint32 = (uint32)0;
       var h: int64 = handle_of(fds, i);
+
       if (g_in_thread != 0 && h == w_GetStdHandle(-10)) {
         if (w_WaitForSingleObject(g_in_ready, (uint32)0) == (uint32)0) {
           ev = POLL_IN;
@@ -344,19 +358,23 @@ export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
       } else if (avail > (uint32)0) {
         ev = POLL_IN;
       }
+
       fds[i * 2 + 1] = (fds[i * 2 + 1] & 65535) | (ev << 16);
       if (ev != 0) {
         ready = ready + 1;
       }
       i = i + 1;
     }
+
     if (ready > 0) {
       return ready;
     }
+
     var spent: int64 = sys_now_ms() - start;
     if (timeout_ms >= 0 && spent >= timeout_ms) {
       return 0;
     }
+
     if (nap < 10) {
       nap = nap + 1;
     }
@@ -366,6 +384,7 @@ export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
     }
     w_Sleep((uint32)wait);
   }
+
   return 0;
 }
 
@@ -391,6 +410,7 @@ export fn sys_write_all(fd: int64, p: uint8*, n: int64) -> bool {
   } else if (fd == 2) {
     h = w_GetStdHandle(-12);
   }
+
   var off: int64 = 0;
   while (off < n) {
     var put: uint32 = (uint32)0;
@@ -402,6 +422,7 @@ export fn sys_write_all(fd: int64, p: uint8*, n: int64) -> bool {
     }
     off = off + (int64)put;
   }
+
   return true;
 }
 
@@ -439,11 +460,13 @@ export fn sys_read_file(path: string) -> Buf* {
   if (h == -1 || h == 0) {
     return 0;
   }
+
   var size: int64 = 0;
   if (w_GetFileSizeEx(h, &size) == 0) {
     w_CloseHandle(h);
     return 0;
   }
+
   var b: Buf* = buf_new(size + 1);
   var off: int64 = 0;
   while (off < size) {
@@ -458,6 +481,7 @@ export fn sys_read_file(path: string) -> Buf* {
     }
     off = off + (int64)got;
   }
+
   b->len = off;
   w_CloseHandle(h);
   return b;
@@ -468,9 +492,11 @@ export fn sys_write_file(path: string, text: string) -> bool {
   if (h == -1 || h == 0) {
     return false;
   }
+
   var n: int64 = slen(text);
   var off: int64 = 0;
   var ok: bool = true;
+
   while (off < n) {
     var put: uint32 = (uint32)0;
     if (w_WriteFile(h, &text.chars[off], (uint32)(n - off), &put, 0) == 0) {
@@ -479,6 +505,7 @@ export fn sys_write_file(path: string, text: string) -> bool {
     }
     off = off + (int64)put;
   }
+
   w_CloseHandle(h);
   return ok;
 }
@@ -533,6 +560,7 @@ export fn sys_keep_mode(from: string, to: string) -> bool {
   if (src == BAD_ATTR || dst == BAD_ATTR) {
     return false;
   }
+
   var want: int64 = dst - (dst & 129) + (src & 1);
   if (want == 0) {
     want = 128;
@@ -540,6 +568,7 @@ export fn sys_keep_mode(from: string, to: string) -> bool {
   if (want == dst) {
     return true;
   }
+
   var w: uint16* = wide(to);
   var ok: int32 = w_SetFileAttributesW(w, (uint32)want);
   free(w);
@@ -584,12 +613,14 @@ export fn sys_realpath(path: string) -> string {
     free(buf);
     return s_dup("");
   }
+
   var full: string = narrow(buf, (int64)n);
   free(buf);
   if (attrs(full) == BAD_ATTR) {
     s_free(full);
     return s_dup("");
   }
+
   var r: string = sys_norm_path(full);
   s_free(full);
   return r;
@@ -622,6 +653,7 @@ export fn sys_mkdir(path: string) {
   if (sys_is_dir(path)) {
     return;
   }
+
   var k: int64 = slen(path) - 1;
   while (k > 0 && s_at(path, k) != 47 && s_at(path, k) != 92) {
     k = k - 1;
@@ -629,6 +661,7 @@ export fn sys_mkdir(path: string) {
   if (k > 2) {
     sys_mkdir(s_sub(path, 0, k));
   }
+
   var w: uint16* = wide(path);
   w_CreateDirectoryW(w, 0);
   free(w);
@@ -638,6 +671,7 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
   var pat: string = s_cat(path, "/*");
   var w: uint16* = wide(pat);
   s_free(pat);
+
   var data: uint8* = (uint8*)malloc(600);
   memset(data, 0, 600);
   var h: int64 = w_FindFirstFileW(w, data);
@@ -646,9 +680,11 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
     free(data);
     return false;
   }
+
   while (true) {
     var nw: uint16* = (uint16*)&data[44];
     var name: string = narrow(nw, wide_len(nw));
+
     if (!s_eq(name, ".") && !s_eq(name, "..")) {
       var kind: int64 = ENT_FILE;
       if ((rd32(data, 0) & 16) != 0) {
@@ -661,10 +697,12 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
     } else {
       s_free(name);
     }
+
     if (w_FindNextFileW(h, data) == 0) {
       break;
     }
   }
+
   w_FindClose(h);
   free(data);
   return true;
@@ -674,6 +712,7 @@ export fn sys_rmdir_all(path: string) {
   var names: Vec* = vec_new();
   var kinds: Vec* = vec_new();
   sys_list_dir(path, names, kinds);
+
   var i: int64 = 0;
   while (i < names->len) {
     var nm: string* = (string*)vec_get(names, i);
@@ -683,11 +722,13 @@ export fn sys_rmdir_all(path: string) {
     } else {
       sys_remove(full);
     }
+
     s_free(full);
     s_free(*nm);
     free(nm);
     i = i + 1;
   }
+
   vec_free(names);
   vec_free(kinds);
   var w: uint16* = wide(path);
@@ -709,6 +750,7 @@ export struct Child {
 fn quote_arg(b: Buf*, a: string) {
   var plain: bool = slen(a) > 0;
   var i: int64 = 0;
+
   while (i < slen(a)) {
     var c: int32 = s_at(a, i);
     if (c == 32 || c == 9 || c == 34) {
@@ -716,13 +758,16 @@ fn quote_arg(b: Buf*, a: string) {
     }
     i = i + 1;
   }
+
   if (plain) {
     buf_str(b, a);
     return;
   }
+
   buf_byte(b, 34);
   var slashes: int64 = 0;
   i = 0;
+
   while (i < slen(a)) {
     var c2: int32 = s_at(a, i);
     if (c2 == 92) {
@@ -737,14 +782,17 @@ fn quote_arg(b: Buf*, a: string) {
       }
       slashes = 0;
     }
+
     buf_byte(b, c2);
     i = i + 1;
   }
+
   var k2: int64 = 0;
   while (k2 < slashes) {
     buf_byte(b, 92);
     k2 = k2 + 1;
   }
+
   buf_byte(b, 34);
 }
 
@@ -763,10 +811,12 @@ fn inheritable_pipe(rd: int64*, wr: int64*) -> bool {
 export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   var cmd: Buf* = buf_new(256);
   var i: int64 = 0;
+
   while (i < argv->len) {
     if (i > 0) {
       buf_byte(cmd, 32);
     }
+
     var a: string = *(string*)vec_get(argv, i);
     if (i == 0) {
       var exe: string = sys_norm_path(a);
@@ -784,10 +834,12 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
     }
     i = i + 1;
   }
+
   var out_rd: int64 = 0;
   var out_wr: int64 = 0;
   var err_rd: int64 = 0;
   var err_wr: int64 = 0;
+
   if (!inheritable_pipe(&out_rd, &out_wr)) {
     buf_free(cmd);
     return 0;
@@ -798,6 +850,7 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
     buf_free(cmd);
     return 0;
   }
+
   var sa: uint8[24];
   memset(&sa[0], 0, 24);
   wr32(&sa[0], 0, 24);
@@ -806,6 +859,7 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   var in_h: int64 = w_CreateFileW(nul, (uint32)2147483648, (uint32)3,
                                   &sa[0], (uint32)3, (uint32)0, 0);
   free(nul);
+
   var si: uint8[104];
   memset(&si[0], 0, 104);
   wr32(&si[0], 0, 104);
@@ -813,6 +867,7 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   wr64(&si[0], 80, in_h);
   wr64(&si[0], 88, out_wr);
   wr64(&si[0], 96, err_wr);
+
   var pi: uint8[24];
   memset(&pi[0], 0, 24);
   var wcmd: uint16* = wide(buf_view(cmd));
@@ -821,22 +876,26 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   if (slen(cwd) > 0) {
     wcwd = wide(cwd);
   }
+
   var ok: int32 = w_CreateProcessW(0, wcmd, 0, 0, 1, (uint32)134217728, 0,
                                    wcwd, &si[0], &pi[0]);
   free(wcmd);
   if (wcwd != 0) {
     free(wcwd);
   }
+
   w_CloseHandle(out_wr);
   w_CloseHandle(err_wr);
   if (in_h != -1) {
     w_CloseHandle(in_h);
   }
+
   if (ok == 0) {
     w_CloseHandle(out_rd);
     w_CloseHandle(err_rd);
     return 0;
   }
+
   w_CloseHandle(rd64(&pi[0], 8));
   var c: Child* = new Child;
   c->handle = rd64(&pi[0], 0);
@@ -860,6 +919,7 @@ export fn sys_child_pump(fd_slot: int64*, into: Buf*) -> bool {
   if (*fd_slot < 0) {
     return false;
   }
+
   var avail: uint32 = (uint32)0;
   if (w_PeekNamedPipe(*fd_slot, 0, (uint32)0, 0, &avail, 0) == 0) {
     close_slot(fd_slot);
@@ -868,11 +928,13 @@ export fn sys_child_pump(fd_slot: int64*, into: Buf*) -> bool {
   if (avail == (uint32)0) {
     return true;
   }
+
   var want: int64 = (int64)avail;
   if (want > 65536) {
     want = 65536;
   }
   buf_reserve(into, want);
+
   var got: uint32 = (uint32)0;
   if (w_ReadFile(*fd_slot, &into->data[into->len], (uint32)want, &got,
                  0) == 0) {
@@ -921,6 +983,7 @@ export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
   if (c == 0) {
     return 0;
   }
+
   var deadline: int64 = sys_now_ms() + timeout_ms;
   while (c->out_fd >= 0 || c->err_fd >= 0) {
     if (sys_now_ms() > deadline) {
@@ -928,12 +991,14 @@ export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
       sys_child_free(c);
       return 0;
     }
+
     var a: bool = sys_child_pump(&c->out_fd, c->out);
     var b: bool = sys_child_pump(&c->err_fd, c->out);
     if (a || b) {
       w_Sleep((uint32)1);
     }
   }
+
   sys_child_finish(c);
   var r: Buf* = buf_new(c->out->len + 1);
   buf_bytes(r, c->out->data, c->out->len);

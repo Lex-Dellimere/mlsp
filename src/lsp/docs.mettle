@@ -44,10 +44,12 @@ export fn uri_to_path(uri: string) -> string {
   if (!s_starts(uri, "file://")) {
     return s_dup("");
   }
+
   var rest: string = s_from(uri, 7);
   var b: Buf* = buf_new((int64)rest.length + 1);
   var i: int64 = 0;
   var n: int64 = (int64)rest.length;
+
   while (i < n) {
     var c: int32 = s_at(rest, i);
     if (c == 37 && i + 2 < n) {
@@ -59,9 +61,11 @@ export fn uri_to_path(uri: string) -> string {
         continue;
       }
     }
+
     buf_byte(b, c);
     i = i + 1;
   }
+
   var raw: string = buf_view(b);
   if (sys_is_windows()) {
     if (slen(raw) >= 3 && s_at(raw, 0) == 47 && s_at(raw, 2) == 58) {
@@ -74,6 +78,7 @@ export fn uri_to_path(uri: string) -> string {
       return r0;
     }
   }
+
   var r: string = sys_norm_path(raw);
   buf_free(b);
   return r;
@@ -88,11 +93,13 @@ export fn path_to_uri(path: string) -> string {
   if (open != 0) {
     return s_dup(open->uri);
   }
+
   var p: string = sys_norm_path(path);
   var b: Buf* = buf_new((int64)p.length + 16);
   buf_str(b, "file://");
   var i: int64 = 0;
   var n: int64 = (int64)p.length;
+
   if (sys_is_windows()) {
     if (n >= 2 && s_at(p, 1) == 58) {
       buf_byte(b, 47);
@@ -103,6 +110,7 @@ export fn path_to_uri(path: string) -> string {
       i = 2;
     }
   }
+
   while (i < n) {
     var c: int32 = s_at(p, i);
     if (uri_keep(c)) {
@@ -114,6 +122,7 @@ export fn path_to_uri(path: string) -> string {
     }
     i = i + 1;
   }
+
   var r: string = s_dup(buf_view(b));
   buf_free(b);
   s_free(p);
@@ -159,6 +168,7 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   if (old != 0) {
     doc_close(uri);
   }
+
   var d: Doc* = new Doc;
   d->uri = s_dup(uri);
   d->path = uri_to_path(uri);
@@ -170,6 +180,7 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   d->gen = g_doc_gen;
   map_put(g_docs, d->uri, d);
   d->key = path_key(d->path);
+
   if (slen(d->path) > 0) {
     map_put(g_doc_paths, d->key, d);
   }
@@ -181,10 +192,12 @@ export fn doc_close(uri: string) {
   if (d == 0) {
     return;
   }
+
   map_del(g_docs, uri);
   if (slen(d->path) > 0 && doc_by_path(d->path) == d) {
     map_del(g_doc_paths, d->key);
   }
+
   s_free(d->key);
   buf_free(d->text);
   lines_free(&d->lines);
@@ -206,11 +219,13 @@ export fn doc_edit(d: Doc*, l0: int64, c0: int64, l1: int64, c1: int64,
   var t: string = doc_text(d);
   var a: int64 = pos_to_off(&d->lines, t, l0, c0);
   var e: int64 = pos_to_off(&d->lines, t, l1, c1);
+
   if (e < a) {
     var tmp: int64 = a;
     a = e;
     e = tmp;
   }
+
   buf_splice(d->text, a, e, text);
   lines_build(&d->lines, doc_text(d));
   g_doc_gen = g_doc_gen + 1;

@@ -99,6 +99,7 @@ fn ps_idx(w: string, list: string) -> int64 {
   var n: int64 = slen(list);
   var i: int64 = 0;
   var k: int64 = 0;
+
   while (i < n) {
     var j: int64 = i;
     while (j < n && s_at(list, j) != 32) {
@@ -110,6 +111,7 @@ fn ps_idx(w: string, list: string) -> int64 {
     k = k + 1;
     i = j + 1;
   }
+
   return -1;
 }
 
@@ -123,6 +125,7 @@ fn ps_cont(c: PsCtx*, p: int64) -> bool {
     return a == 43 || a == 45 || a == 47 || a == 37 || a == 38 ||
       a == 124 || a == 94 || a == 60 || a == 61 || a == 46;
   }
+
   var b: int32 = (int32)c->text.chars[t->start + 1];
   return !(a == 43 && b == 43) && !(a == 45 && b == 45);
 }
@@ -138,9 +141,11 @@ fn ps_top_word(c: PsCtx*, p: int64) -> bool {
   if (ps_kind(c, p) != T_IDENT) {
     return false;
   }
+
   var w: string = ps_txt(c, p);
   var kw: string = "fn struct enum trait impl const var import export extern";
   var nx: bool = ps_kind(c, p + 1) == T_IDENT;
+
   if (s_eq(w, "kernel")) {
     return nx || ps_pb(c, p + 1) == 40;
   }
@@ -150,6 +155,7 @@ fn ps_top_word(c: PsCtx*, p: int64) -> bool {
   if (ps_idx(w, "rewrite theorem effect") >= 0) {
     return nx;
   }
+
   return ps_idx(w, kw) >= 0;
 }
 
@@ -186,6 +192,7 @@ fn ps_new(c: PsCtx*, kind: int32, pf: int64) -> Decl* {
   d->doc_end = d->start;
   d->vis_start = -1;
   d->vis_end = -1;
+
   d->kids = vec_new();
   d->params = vec_new();
   d->locals = vec_new();
@@ -212,10 +219,12 @@ fn ps_doc(c: PsCtx*, d: Decl*, pf: int64, pe: int64) {
   if (r >= nt) {
     return;
   }
+
   var j: int64 = r - 1;
   var gap: int32 = tk[r].nl;
   var first: int64 = -1;
   var last: int64 = -1;
+
   while (j >= 0 && gap == 1 && tk[j].kind == T_LINE_COMMENT) {
     if (j > 0 && tk[j].nl == 0 && tk[j - 1].kind != T_OTHER) {
       break;
@@ -227,11 +236,13 @@ fn ps_doc(c: PsCtx*, d: Decl*, pf: int64, pe: int64) {
     gap = tk[j].nl;
     j = j - 1;
   }
+
   var e: int64 = ps_raw(c, pe - 1) + 1;
   if (e < nt && tk[e].kind == T_PUNCT && tk[e].nl == 0 &&
       c->text.chars[tk[e].start] == 44) {
     e = e + 1;
   }
+
   if (first >= 0) {
     d->doc_start = tk[first].start;
     d->doc_end = tk[last].start + tk[last].len;
@@ -256,18 +267,21 @@ fn ps_done(c: PsCtx*, d: Decl*, pf: int64, pe: int64, parent: Decl*) {
     d->end = ps_end(c, pe - 1);
   }
   ps_doc(c, d, pf, pe);
+
   var e: int64 = d->end;
   if (d->body_end >= 0) {
     e = d->body_end;
   }
   ps_vend(d->generics, d->end);
   ps_vend(d->params, e);
+
   if (parent == 0) {
     vec_push(c->fi->decls, (rawptr)d);
     c->fi->has_exports = c->fi->has_exports || d->exported;
   } else {
     vec_push(parent->kids, (rawptr)d);
   }
+
   if (d->body_start >= 0) {
     vec_push(c->fi->fns, (rawptr)d);
   }
@@ -294,6 +308,7 @@ fn ps_type_end(c: PsCtx*, p0: int64) -> int64 {
   var ang: int64 = 0;
   var p: int64 = p0;
   var top: int64 = ps_cap(c, p0, 256);
+
   while (p < top) {
     var b: int32 = ps_pb(c, p);
     if (b == 123 || b == 125 || b == 59 || ps_stop_kw(c, p)) {
@@ -302,12 +317,14 @@ fn ps_type_end(c: PsCtx*, p0: int64) -> int64 {
     if (par == 0 && p > p0 && ps_nl_break(c, p)) {
       break;
     }
+
     if (par == 0 && ang == 0 && (b == 44 || b == 61)) {
       break;
     }
     if (par == 0 && ang == 0 && p > p0 && ps_type_word(c, p)) {
       break;
     }
+
     if (b == 40 || b == 91) {
       if (par < 16) {
         sa[par] = ang;
@@ -326,8 +343,10 @@ fn ps_type_end(c: PsCtx*, p0: int64) -> int64 {
     } else if (b == 62 && ang > 0) {
       ang = ang - 1;
     }
+
     p = p + 1;
   }
+
   return p;
 }
 
@@ -335,6 +354,7 @@ fn ps_expr_end(c: PsCtx*, p0: int64, span: int64) -> int64 {
   var p: int64 = p0;
   var d: int64 = 0;
   var top: int64 = ps_cap(c, p0, span);
+
   while (p < top) {
     var b: int32 = ps_pb(c, p);
     if (ps_stop_kw(c, p)) {
@@ -344,6 +364,7 @@ fn ps_expr_end(c: PsCtx*, p0: int64, span: int64) -> int64 {
         !(b == 46 || ps_p2(c, p, 45, 62) || ps_w(c, p, "else"))) {
       return p;
     }
+
     if (b == 40 || b == 91 || b == 123) {
       d = d + 1;
     } else if (b == 41 || b == 93 || b == 125) {
@@ -356,17 +377,20 @@ fn ps_expr_end(c: PsCtx*, p0: int64, span: int64) -> int64 {
     }
     p = p + 1;
   }
+
   return p;
 }
 
 fn ps_match(c: PsCtx*, p0: int64, o: int32, cl: int32) -> int64 {
   var p: int64 = p0;
   var d: int64 = 0;
+
   while (p < c->n) {
     var b: int32 = ps_pb(c, p);
     if (p > p0 && ps_stop_kw(c, p)) {
       return p;
     }
+
     if (b == o) {
       d = d + 1;
     } else if (b == cl) {
@@ -377,17 +401,20 @@ fn ps_match(c: PsCtx*, p0: int64, o: int32, cl: int32) -> int64 {
     }
     p = p + 1;
   }
+
   return p;
 }
 
 fn ps_to_open(c: PsCtx*, p0: int64) -> int64 {
   var p: int64 = p0;
   var d: int64 = 0;
+
   while (p < c->n) {
     var b: int32 = ps_pb(c, p);
     if (p > p0 && ps_stop_kw(c, p)) {
       return p;
     }
+
     if (b == 40 || b == 91) {
       d = d + 1;
     } else if ((b == 41 || b == 93) && d > 0) {
@@ -397,17 +424,20 @@ fn ps_to_open(c: PsCtx*, p0: int64) -> int64 {
     }
     p = p + 1;
   }
+
   return p;
 }
 
 fn ps_skip(c: PsCtx*, p0: int64, inblock: bool) -> int64 {
   var p: int64 = p0;
   var d: int64 = 0;
+
   while (p < c->n) {
     var b: int32 = ps_pb(c, p);
     if (p > p0 && ps_stop_kw(c, p)) {
       return p;
     }
+
     if (b == 40 || b == 91 || b == 123) {
       d = d + 1;
     } else if (b == 41 || b == 93 || b == 125) {
@@ -421,16 +451,19 @@ fn ps_skip(c: PsCtx*, p0: int64, inblock: bool) -> int64 {
     } else if (b == 59 && d == 0) {
       return p + 1;
     }
+
     p = p + 1;
     if (d == 0 && ps_nl_break(c, p)) {
       return p;
     }
   }
+
   return p;
 }
 
 fn ps_attrs(c: PsCtx*, p0: int64) -> int64 {
   var p: int64 = p0;
+
   while (ps_pb(c, p) == 64) {
     p = p + 1;
     if (ps_kind(c, p) == T_IDENT) {
@@ -443,6 +476,7 @@ fn ps_attrs(c: PsCtx*, p0: int64) -> int64 {
       p = ps_match(c, p, 40, 41);
     }
   }
+
   return p;
 }
 
@@ -450,11 +484,13 @@ fn ps_generics(c: PsCtx*, p0: int64, d: Decl*) -> int64 {
   var p: int64 = p0 + 1;
   var ang: int64 = 1;
   var want: bool = true;
+
   while (p < c->n && ang > 0) {
     var b: int32 = ps_pb(c, p);
     if (b == 123 || b == 125 || b == 59 || ps_stop_kw(c, p)) {
       return p;
     }
+
     if (b == 60) {
       ang = ang + 1;
     } else if (b == 62) {
@@ -470,8 +506,10 @@ fn ps_generics(c: PsCtx*, p0: int64, d: Decl*) -> int64 {
       vec_push(d->generics, (rawptr)g);
       want = false;
     }
+
     p = p + 1;
   }
+
   return p;
 }
 
@@ -480,12 +518,14 @@ fn ps_param(c: PsCtx*, p: int64, fd: Decl*, out: Vec*, op: int64) -> int64 {
   ps_name(c, d, p);
   d->parent = fd;
   d->vis_start = op;
+
   var q: int64 = p + 2;
   if (ps_p2(c, q, 46, 46)) {
     q = q + 1;
   } else {
     q = ps_type_end(c, q);
   }
+
   d->type_text = ps_slice(c, p + 2, q);
   d->sig = ps_slice(c, p, q);
   d->end = ps_end(c, q - 1);
@@ -496,6 +536,7 @@ fn ps_param(c: PsCtx*, p: int64, fd: Decl*, out: Vec*, op: int64) -> int64 {
 fn ps_params(c: PsCtx*, p0: int64, fd: Decl*, out: Vec*) -> int64 {
   var op: int64 = ps_off(c, p0);
   var p: int64 = p0 + 1;
+
   while (p < c->n) {
     var b: int32 = ps_pb(c, p);
     if (b == 41) {
@@ -504,12 +545,14 @@ fn ps_params(c: PsCtx*, p0: int64, fd: Decl*, out: Vec*) -> int64 {
     if (b == 123 || b == 125 || b == 59 || ps_stop_kw(c, p)) {
       return p;
     }
+
     if (ps_kind(c, p) == T_IDENT && ps_pb(c, p + 1) == 58) {
       p = ps_param(c, p, fd, out, op);
     } else {
       p = p + 1;
     }
   }
+
   return p;
 }
 
@@ -559,12 +602,14 @@ fn ps_is_lit(c: PsCtx*, p: int64) -> bool {
       ps_w(c, p - 1, "return"))) {
     return false;
   }
+
   if (ps_pb(c, p + 1) == 125) {
     return true;
   }
   if (ps_kind(c, p + 1) != T_IDENT || ps_pb(c, p + 2) != 58) {
     return false;
   }
+
   return !(ps_w(c, p + 3, "for") || ps_w(c, p + 3, "while") ||
     ps_pb(c, p + 3) == 123);
 }
@@ -574,6 +619,7 @@ fn ps_open_frame(c: PsCtx*, p: int64) {
     c->capfr = c->capfr * 2 + 16;
     c->fr = (PsFrame*)realloc(c->fr, c->capfr * sizeof(PsFrame));
   }
+
   c->fr[c->nfr].base = c->open->len;
   c->fr[c->nfr].pd = c->pd;
   if (!ps_is_lit(c, p)) {
@@ -624,6 +670,7 @@ fn ps_punct(c: PsCtx*, p: int64) -> bool {
   } else if (b == 59 || b == 44) {
     ps_flush(c, ps_off(c, p), c->pd);
   }
+
   return false;
 }
 
@@ -662,17 +709,20 @@ fn ps_local(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   if (ps_kind(c, p + 1) != T_IDENT) {
     return p + 1;
   }
+
   var d: Decl* = ps_bind(c, K_LOCAL, p, p + 1, fd);
   var q: int64 = ps_decl_type(c, d, p, p + 2);
   if (ps_pb(c, q) == 61) {
     ps_init_range(c, d, q, 1000);
   }
+
   d->vis_start = d->name_end;
   if (c->hdr_for) {
     ps_pend_add(c, d, c->nfr, c->hdr_pd);
   } else {
     vec_push(c->open, (rawptr)d);
   }
+
   return q;
 }
 
@@ -682,6 +732,7 @@ fn ps_for(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
     c->hdr_pd = c->pd;
     return p + 1;
   }
+
   var q: int64 = p + 2;
   if (ps_pb(c, q) == 58) {
     q = ps_type_end(c, q + 1);
@@ -689,6 +740,7 @@ fn ps_for(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   if (ps_kind(c, p + 1) != T_IDENT || !ps_w(c, q, "in")) {
     return p + 1;
   }
+
   var d: Decl* = ps_bind(c, K_LOCAL, p + 1, p + 1, fd);
   ps_decl_type(c, d, p + 1, p + 2);
   ps_pend_add(c, d, c->nfr, c->pd);
@@ -700,6 +752,7 @@ fn ps_case(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   while (ps_pb(c, q) == 46 && ps_kind(c, q + 1) == T_IDENT) {
     q = q + 2;
   }
+
   if (ps_kind(c, p + 1) != T_IDENT || ps_pb(c, q) != 40 ||
       ps_kind(c, q + 1) != T_IDENT || ps_pb(c, q + 2) != 41 ||
       ps_pb(c, q + 3) != 58) {
@@ -708,6 +761,7 @@ fn ps_case(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   if (ps_w(c, q + 1, "_")) {
     return q + 4;
   }
+
   var d: Decl* = ps_bind(c, K_LOCAL, q + 1, q + 1, fd);
   d->sig = d->name;
   if (ps_pb(c, q + 4) == 123) {
@@ -716,6 +770,7 @@ fn ps_case(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
     d->vis_start = ps_end(c, q + 3);
     d->vis_end = ps_end(c, ps_expr_end(c, q + 4, 1000) - 1);
   }
+
   return q + 4;
 }
 
@@ -724,10 +779,12 @@ fn ps_lambda(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   if (ps_kind(c, q) == T_IDENT) {
     q = q + 1;
   }
+
   if (ps_pb(c, q) != 40 || ps_kind(c, q + 1) != T_IDENT ||
       ps_pb(c, q + 2) != 58) {
     return p + 1;
   }
+
   vec_clear(c->tmp);
   var r: int64 = ps_params(c, q, fd, c->tmp);
   var i: int64 = 0;
@@ -738,12 +795,14 @@ fn ps_lambda(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
     ps_pend_add(c, d, c->nfr, c->pd);
     i = i + 1;
   }
+
   return r;
 }
 
 fn ps_word(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   var w: string = ps_txt(c, p);
   var k: int64 = ps_idx(w, "var const for case fn");
+
   if (k == 0 || k == 1) {
     return ps_local(c, p, fd);
   }
@@ -756,6 +815,7 @@ fn ps_word(c: PsCtx*, p: int64, fd: Decl*) -> int64 {
   if (k == 4) {
     return ps_lambda(c, p, fd);
   }
+
   return p + 1;
 }
 
@@ -765,16 +825,19 @@ fn ps_scan(c: PsCtx*, p0: int64, lim: int64, fd: Decl*, block: bool) -> int64 {
   c->pd = 0;
   c->hdr_for = false;
   vec_clear(c->open);
+
   var top: int64 = lim;
   if (top > c->n) {
     top = c->n;
   }
   var p: int64 = p0;
+
   while (p < top) {
     var k: int32 = ps_kind(c, p);
     if (p > p0 && ps_stop_kw(c, p)) {
       break;
     }
+
     if (k == T_PUNCT && ps_punct(c, p) && block) {
       return p + 1;
     }
@@ -784,11 +847,13 @@ fn ps_scan(c: PsCtx*, p0: int64, lim: int64, fd: Decl*, block: bool) -> int64 {
       p = p + 1;
     }
   }
+
   var i: int64 = 0;
   while (i < c->npn) {
     ps_resolve(c->pn[i].d, ps_end(c, p - 1));
     i = i + 1;
   }
+
   ps_close_to(c, 0, ps_end(c, p - 1));
   return p;
 }
@@ -807,6 +872,7 @@ fn ps_expr_body(c: PsCtx*, p0: int64, d: Decl*) -> int64 {
       p = e;
     }
   }
+
   if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
@@ -822,24 +888,29 @@ fn ps_fn(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32,
   if (ps_kind(c, p) != T_IDENT) {
     return p;
   }
+
   var d: Decl* = ps_new(c, kind, pf);
   d->exported = ex;
   d->parent = parent;
   ps_name(c, d, p);
   p = p + 1;
+
   if (ps_pb(c, p) == 60 && kind != K_METHOD) {
     p = ps_generics(c, p, d);
   }
   if (ps_pb(c, p) == 40) {
     p = ps_params(c, p, d, d->params);
   }
+
   if (ps_p2(c, p, 45, 62) || ps_pb(c, p) == 58) {
     var q: int64 = ps_type_end(c, p + 1);
     d->type_text = ps_slice(c, p + 1, q);
     p = q;
   }
+
   p = ps_hdr_end(c, p);
   d->sig = s_sub(c->text, d->start, ps_end(c, p - 1));
+
   if (ps_pb(c, p) == 123) {
     d->body_start = ps_off(c, p);
     p = ps_scan(c, p, c->n, d, true);
@@ -849,6 +920,7 @@ fn ps_fn(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32,
   } else if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
+
   ps_done(c, d, pf, p, parent);
   return p;
 }
@@ -872,6 +944,7 @@ fn ps_variant(c: PsCtx*, p: int64, ed: Decl*) -> int64 {
   var v: Decl* = ps_new(c, K_VARIANT, p);
   ps_name(c, v, p);
   v->parent = ed;
+
   var q: int64 = p + 1;
   if (ps_pb(c, q) == 40) {
     var e: int64 = ps_type_end(c, q + 1);
@@ -881,6 +954,7 @@ fn ps_variant(c: PsCtx*, p: int64, ed: Decl*) -> int64 {
       q = q + 1;
     }
   }
+
   v->sig = ps_slice(c, p, q);
   if (ps_pb(c, q) == 61) {
     q = ps_expr_end(c, q + 1, c->n);
@@ -892,6 +966,7 @@ fn ps_variant(c: PsCtx*, p: int64, ed: Decl*) -> int64 {
 fn ps_entry(c: PsCtx*, p: int64, d: Decl*) -> int64 {
   var q: int64 = ps_attrs(c, p);
   var nx: bool = ps_kind(c, q + 1) == T_IDENT;
+
   if (d->kind == K_ENUM && ps_kind(c, p) == T_IDENT) {
     return ps_variant(c, p, d);
   }
@@ -905,11 +980,13 @@ fn ps_entry(c: PsCtx*, p: int64, d: Decl*) -> int64 {
   if ((d->kind == K_TRAIT || d->kind == K_IMPL) && ps_w(c, q, "fn")) {
     return ps_fn(c, p, q, false, K_FN, d);
   }
+
   return ps_skip(c, p, true);
 }
 
 fn ps_body(c: PsCtx*, lb: int64, d: Decl*) -> int64 {
   var p: int64 = lb + 1;
+
   while (p < c->n) {
     var b: int32 = ps_pb(c, p);
     if (b == 125) {
@@ -918,6 +995,7 @@ fn ps_body(c: PsCtx*, lb: int64, d: Decl*) -> int64 {
     if (ps_stop_kw(c, p)) {
       return p;
     }
+
     var np: int64 = p + 1;
     if (b != 59 && b != 44) {
       np = ps_entry(c, p, d);
@@ -927,6 +1005,7 @@ fn ps_body(c: PsCtx*, lb: int64, d: Decl*) -> int64 {
     }
     p = np;
   }
+
   return p;
 }
 
@@ -943,6 +1022,7 @@ fn ps_named(c: PsCtx*, kind: int32, pf: int64, p: int64, ex: bool) -> Decl* {
 fn ps_fields_first(d: Decl*) {
   var sorted: Vec* = vec_new();
   var pass: int32 = 0;
+
   while (pass < 2) {
     var i: int64 = 0;
     while (i < d->kids->len) {
@@ -954,6 +1034,7 @@ fn ps_fields_first(d: Decl*) {
     }
     pass = pass + 1;
   }
+
   vec_free(d->kids);
   d->kids = sorted;
 }
@@ -964,10 +1045,12 @@ fn ps_container(c: PsCtx*, pf: int64, p0: int64, ex: bool,
   if (d == 0) {
     return p0 + 1;
   }
+
   var p: int64 = p0 + 2;
   if (ps_pb(c, p) == 60) {
     p = ps_generics(c, p, d);
   }
+
   d->sig = ps_slice(c, pf, p);
   p = ps_hdr_end(c, p);
   if (ps_pb(c, p) == 123) {
@@ -975,6 +1058,7 @@ fn ps_container(c: PsCtx*, pf: int64, p0: int64, ex: bool,
   } else if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
+
   if (kind == K_STRUCT) {
     ps_fields_first(d);
   }
@@ -986,6 +1070,7 @@ fn ps_impl(c: PsCtx*, pf: int64, p0: int64, ex: bool) -> int64 {
   var d: Decl* = ps_new(c, K_IMPL, pf);
   d->exported = ex;
   var p: int64 = p0 + 1;
+
   while (p < c->n && !ps_w(c, p, "for") && !ps_hdr_stop(c, p)) {
     p = p + 1;
   }
@@ -996,6 +1081,7 @@ fn ps_impl(c: PsCtx*, pf: int64, p0: int64, ex: bool) -> int64 {
     d->name_end = d->name_start + slen(d->name);
     p = e;
   }
+
   d->sig = ps_slice(c, pf, p);
   p = ps_hdr_end(c, p);
   if (ps_pb(c, p) == 123) {
@@ -1003,6 +1089,7 @@ fn ps_impl(c: PsCtx*, pf: int64, p0: int64, ex: bool) -> int64 {
   } else if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
+
   ps_done(c, d, pf, p, 0);
   return p;
 }
@@ -1012,6 +1099,7 @@ fn ps_var(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
   if (ps_w(c, p, "workgroup") || ps_w(c, p, "private")) {
     p = p + 1;
   }
+
   var k: int32 = kind;
   if (ps_w(c, p, "const")) {
     k = K_CONST;
@@ -1019,16 +1107,19 @@ fn ps_var(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
   if (ps_w(c, p, "const") || ps_w(c, p, "var")) {
     p = p + 1;
   }
+
   var d: Decl* = ps_named(c, k, pf, p, ex);
   if (d == 0) {
     return ps_skip(c, p0, false);
   }
+
   var q: int64 = ps_decl_type(c, d, pf, p + 1);
   if (ps_pb(c, q) == 61 && k == K_EXTERN_VAR) {
     q = q + 2;
   } else if (ps_pb(c, q) == 61) {
     q = ps_init_range(c, d, q, c->n);
   }
+
   if (ps_pb(c, q) == 59) {
     q = q + 1;
   }
@@ -1052,15 +1143,18 @@ fn ps_type_decl(c: PsCtx*, pf: int64, p0: int64, ex: bool) -> int64 {
   if (d == 0) {
     return p0 + 1;
   }
+
   var p: int64 = p0 + 2;
   if (ps_pb(c, p) == 60) {
     p = ps_generics(c, p, d);
   }
+
   if (ps_pb(c, p) == 61) {
     var e: int64 = ps_type_end(c, p + 1);
     d->type_text = ps_slice(c, p + 1, e);
     p = e;
   }
+
   d->sig = ps_slice(c, pf, p);
   if (ps_w(c, p, "where")) {
     p = ps_expr_end(c, p + 1, c->n);
@@ -1077,6 +1171,7 @@ fn ps_rule(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
   if (d == 0) {
     return p0 + 1;
   }
+
   var p: int64 = p0 + 2;
   if (ps_pb(c, p) == 40) {
     p = ps_params(c, p, d, d->params);
@@ -1086,6 +1181,7 @@ fn ps_rule(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
     d->type_text = ps_slice(c, p + 1, e);
     p = e;
   }
+
   p = ps_to_open(c, p);
   d->sig = s_sub(c->text, d->start, ps_end(c, p - 1));
   if (ps_pb(c, p) == 123) {
@@ -1093,11 +1189,13 @@ fn ps_rule(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
   } else if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
+
   if (ps_w(c, p, "by")) {
     p = ps_skip(c, p, false);
   } else if (ps_w(c, p, "proof") && ps_pb(c, p + 1) == 123) {
     p = ps_match(c, p + 1, 123, 125);
   }
+
   ps_done(c, d, pf, p, 0);
   return p;
 }
@@ -1105,6 +1203,7 @@ fn ps_rule(c: PsCtx*, pf: int64, p0: int64, ex: bool, kind: int32) -> int64 {
 fn ps_import(c: PsCtx*, p0: int64) -> int64 {
   var p: int64 = p0 + 1;
   var lb: int64 = -1;
+
   if (ps_pb(c, p) == 123) {
     lb = p;
     p = ps_match(c, p, 123, 125);
@@ -1112,9 +1211,11 @@ fn ps_import(c: PsCtx*, p0: int64) -> int64 {
       p = p + 1;
     }
   }
+
   if (ps_kind(c, p) != T_STR) {
     return p;
   }
+
   var im: Import* = import_new(c->fi);
   im->str_start = ps_off(c, p);
   im->str_end = ps_end(c, p);
@@ -1123,6 +1224,7 @@ fn ps_import(c: PsCtx*, p0: int64) -> int64 {
     ie = im->str_end;
   }
   im->path = s_sub(c->text, im->str_start + 1, ie);
+
   var i: int64 = lb + 1;
   while (lb >= 0 && i < p && ps_pb(c, i) != 125) {
     if (ps_kind(c, i) == T_IDENT) {
@@ -1133,6 +1235,7 @@ fn ps_import(c: PsCtx*, p0: int64) -> int64 {
     }
     i = i + 1;
   }
+
   p = p + 1;
   if (ps_w(c, p, "as") && ps_kind(c, p + 1) == T_IDENT) {
     im->alias = ps_txt(c, p + 1);
@@ -1142,6 +1245,7 @@ fn ps_import(c: PsCtx*, p0: int64) -> int64 {
     im->guard = ps_txt(c, p + 1);
     p = p + 2;
   }
+
   if (ps_pb(c, p) == 59) {
     p = p + 1;
   }
@@ -1179,6 +1283,7 @@ fn ps_item(c: PsCtx*, p0: int64) -> int64 {
   if (ex) {
     p = ps_attrs(c, p + 1);
   }
+
   return switch (ps_kw(ps_txt(c, p))) {
     case 0: ps_fn(c, p0, p, ex, K_FN, 0),
     case 1: ps_container(c, p0, p, ex, K_STRUCT),
@@ -1205,15 +1310,18 @@ fn ps_split(d: Decl*, types: Map*) {
   if (ptr) {
     n = n - 5;
   }
+
   var base: string = s_sub(nm, 0, n);
   var cut: int64 = -1;
   var i: int64 = n - 2;
+
   while (i >= 1 && cut < 0) {
     if (s_at(base, i) == 95 && map_has(types, s_sub(base, 0, i))) {
       cut = i;
     }
     i = i - 1;
   }
+
   var cap: bool = n > 2 && s_at(base, 0) >= 65 && s_at(base, 0) <= 90;
   i = 1;
   while (cap && cut < 0 && i < n - 1) {
@@ -1222,6 +1330,7 @@ fn ps_split(d: Decl*, types: Map*) {
     }
     i = i + 1;
   }
+
   if (cut > 0) {
     d->owner = s_sub(base, 0, cut);
     d->mname = s_sub(base, cut + 1, n);
@@ -1251,6 +1360,7 @@ fn ps_kids_in(fi: FileIndex*, kind: int32) {
 fn ps_finish(fi: FileIndex*) {
   var types: Map* = map_new(64);
   var i: int64 = 0;
+
   while (i < fi->decls->len) {
     var d: Decl* = (Decl*)vec_get(fi->decls, i);
     if (d->kind == K_STRUCT || d->kind == K_ENUM) {
@@ -1259,6 +1369,7 @@ fn ps_finish(fi: FileIndex*) {
     ps_name_in(fi, d);
     i = i + 1;
   }
+
   i = 0;
   while (i < fi->decls->len) {
     var d: Decl* = (Decl*)vec_get(fi->decls, i);
@@ -1267,6 +1378,7 @@ fn ps_finish(fi: FileIndex*) {
     }
     i = i + 1;
   }
+
   map_free(types);
   ps_kids_in(fi, K_ENUM);
   ps_kids_in(fi, K_IMPL);
@@ -1276,11 +1388,13 @@ export fn idx_parse(path: string, text: string, gen: int64) -> FileIndex* {
   var fi: FileIndex* = fi_new(path, text, gen);
   var t: Toks* = fi->toks;
   var c: PsCtx;
+
   c.fi = fi;
   c.text = fi->text;
   c.tk = t->t;
   c.eof.start = slen(fi->text);
   c.ix = (int64*)malloc((t->ncode + 1) * 8);
+
   var i: int64 = 0;
   while (i < t->ncode) {
     var r: int64 = t->code[i];
@@ -1291,6 +1405,7 @@ export fn idx_parse(path: string, text: string, gen: int64) -> FileIndex* {
     }
     i = i + 1;
   }
+
   c.open = vec_new();
   c.tmp = vec_new();
   var p: int64 = 0;
@@ -1301,6 +1416,7 @@ export fn idx_parse(path: string, text: string, gen: int64) -> FileIndex* {
     }
     p = np;
   }
+
   ps_finish(fi);
   free(c.ix);
   free(c.fr);

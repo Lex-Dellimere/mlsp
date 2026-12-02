@@ -51,6 +51,7 @@ fn doc_request(name: string, params: JNode*, out: Buf*) -> bool {
   if (s_eq(name, "rangeFormatting")) {
     return feat_range_formatting(params, out);
   }
+
   return false;
 }
 
@@ -74,12 +75,15 @@ export fn feature_capabilities(w: JW*) {
   jw_kbool(w, "hoverProvider", true);
   jw_kbool(w, "documentHighlightProvider", true);
   jw_kbool(w, "referencesProvider", true);
+
   jw_key(w, "renameProvider");
   jw_obj(w);
   jw_kbool(w, "prepareProvider", true);
   jw_end_obj(w);
+
   trigger_list(w, "completionProvider", ".", ">");
   trigger_list(w, "signatureHelpProvider", "(", ",");
+
   jw_kbool(w, "inlayHintProvider", true);
   jw_kbool(w, "codeActionProvider", true);
   jw_kbool(w, "documentFormattingProvider", true);

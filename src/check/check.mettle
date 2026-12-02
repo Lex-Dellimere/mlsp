@@ -89,6 +89,7 @@ export fn check_forget(path: string) {
   if (g_run != 0 && s_eq(g_run->path, path)) {
     run_cancel();
   }
+
   var i: int64 = 0;
   while (i < g_pending->len) {
     var p: Pending* = (Pending*)vec_get(g_pending, i);
@@ -108,6 +109,7 @@ export fn check_wait_ms() -> int64 {
   if (g_run != 0 || g_pending->len == 0) {
     return -1;
   }
+
   var now: int64 = sys_now_ms();
   var best: int64 = -1;
   var i: int64 = 0;
@@ -122,6 +124,7 @@ export fn check_wait_ms() -> int64 {
     }
     i = i + 1;
   }
+
   return best;
 }
 
@@ -135,6 +138,7 @@ export fn check_tick() {
   if (g_run != 0) {
     return;
   }
+
   var now: int64 = sys_now_ms();
   var i: int64 = 0;
   while (i < g_pending->len) {
@@ -155,6 +159,7 @@ export fn check_fds(fds: int32*, at: int64) -> int64 {
   if (g_run == 0) {
     return 0;
   }
+
   var n: int64 = 0;
   if (g_run->child->out_fd >= 0) {
     fds[(at + n) * 2] = (int32)g_run->child->out_fd;
@@ -166,6 +171,7 @@ export fn check_fds(fds: int32*, at: int64) -> int64 {
     fds[(at + n) * 2 + 1] = POLL_IN;
     n = n + 1;
   }
+
   return n;
 }
 
@@ -173,12 +179,14 @@ export fn check_pump(fd: int64) {
   if (g_run == 0) {
     return;
   }
+
   var c: Child* = g_run->child;
   if (fd == c->out_fd) {
     sys_child_pump(&c->out_fd, c->out);
   } else if (fd == c->err_fd) {
     sys_child_pump(&c->err_fd, c->err);
   }
+
   if (c->out_fd < 0 && c->err_fd < 0) {
     sys_child_finish(c);
     run_done();
@@ -204,9 +212,11 @@ fn dir_name(p: string) -> string {
 fn hidden_path(path: string) -> string {
   var dir: string = dir_name(path);
   var base: string = base_name(path);
+
   if (s_ends(base, ".mettle")) {
     base = s_sub(base, 0, slen(base) - 7);
   }
+
   var b: Buf* = buf_new(slen(path) + 32);
   buf_str(b, dir);
   buf_str(b, "/.");
@@ -250,6 +260,7 @@ fn run_start(path: string, full: bool, settle: bool) {
   r->gen = -1;
   r->temp = s_dup("");
   r->checked = s_dup(path);
+
   var extra_dir: string = "";
   var d: Doc* = doc_by_path(path);
   if (d != 0) {
@@ -266,6 +277,7 @@ fn run_start(path: string, full: bool, settle: bool) {
           h = s_dup("");
         }
       }
+
       if (slen(h) > 0) {
         s_free(r->temp);
         r->temp = h;
@@ -276,6 +288,7 @@ fn run_start(path: string, full: bool, settle: bool) {
       }
     }
   }
+
   var argv: Vec* = vec_new();
   var a_comp: string = cfg_compiler();
   var a_fmt: string = "--error-format=json";
@@ -284,6 +297,7 @@ fn run_start(path: string, full: bool, settle: bool) {
   var a_null: string = sys_null_device();
   var a_std: string = "--stdlib";
   var a_inc: string = "-I";
+
   vec_push(argv, &a_comp);
   vec_push(argv, &a_fmt);
   if (full) {
@@ -292,11 +306,13 @@ fn run_start(path: string, full: bool, settle: bool) {
   } else {
     vec_push(argv, &a_own);
   }
+
   var stdlib: string = cfg_stdlib();
   if (cfg_stdlib_given()) {
     vec_push(argv, &a_std);
     vec_push(argv, &stdlib);
   }
+
   var ips: Vec* = cfg_import_paths();
   var i: int64 = 0;
   while (i < ips->len) {
@@ -304,15 +320,18 @@ fn run_start(path: string, full: bool, settle: bool) {
     vec_push(argv, vec_get(ips, i));
     i = i + 1;
   }
+
   if (slen(extra_dir) > 0) {
     vec_push(argv, &a_inc);
     vec_push(argv, &extra_dir);
   }
   vec_push(argv, &r->checked);
+
   var cwd: string = cfg_first_root();
   if (slen(cwd) == 0) {
     cwd = dir_name(path);
   }
+
   r->child = sys_spawn(argv, cwd);
   vec_free(argv);
   if (r->child == 0) {
@@ -320,6 +339,7 @@ fn run_start(path: string, full: bool, settle: bool) {
     run_free(r);
     return;
   }
+
   g_run = r;
 }
 
@@ -363,6 +383,7 @@ fn group_for(groups: Vec*, path: string) -> Group* {
     }
     i = i + 1;
   }
+
   var ng: Group* = new Group;
   ng->path = path;
   ng->items = vec_new();
@@ -395,6 +416,7 @@ fn run_done() {
   var errors: int64 = 0;
   var i: int64 = 0;
   var n: int64 = slen(err);
+
   while (i < n) {
     var e: int64 = s_find_from(err, "\n", i);
     if (e < 0) {
@@ -417,6 +439,7 @@ fn run_done() {
     }
     i = e + 1;
   }
+
   var root: Group* = (Group*)vec_get(groups, 0);
   if (r->full) {
     store_warnings(r->path, root->items);
@@ -427,10 +450,12 @@ fn run_done() {
       load_warnings(a, r->path, root->items);
     }
   }
+
   publish_groups(r, groups);
   var follow: bool = !r->full && (errors == 0 || r->settle);
   var settle: bool = r->settle;
   var follow_path: string = s_dup(r->path);
+
   i = 0;
   while (i < groups->len) {
     var g: Group* = (Group*)vec_get(groups, i);
@@ -441,6 +466,7 @@ fn run_done() {
   vec_free(groups);
   arena_free(a);
   run_free(r);
+
   if (follow) {
     queue_check(follow_path, true, settle, 0);
   }
@@ -462,6 +488,7 @@ fn store_warnings(path: string, items: Vec*) {
   var b: Buf* = buf_new(256);
   var w: JW = jw_new(b);
   jw_arr(&w);
+
   var i: int64 = 0;
   while (i < items->len) {
     var d: JNode* = (JNode*)vec_get(items, i);
@@ -470,6 +497,7 @@ fn store_warnings(path: string, items: Vec*) {
     }
     i = i + 1;
   }
+
   jw_end_arr(&w);
   store_text(g_warnings, path, buf_view(b));
   buf_free(b);
@@ -485,6 +513,7 @@ fn load_warnings(a: Arena*, path: string, items: Vec*) {
   if (arr == 0) {
     return;
   }
+
   var d: JNode* = arr->first;
   while (d != 0) {
     vec_push(items, d);
@@ -545,11 +574,13 @@ fn quoted_name(msg: string) -> string {
   if (a < 0) {
     return "";
   }
+
   var rest: string = s_from(msg, a + 1);
   var e: int64 = s_find_byte(rest, 39);
   if (e <= 0) {
     return "";
   }
+
   var name: string = s_sub(rest, 0, e);
   if (!is_ident_name(name)) {
     return "";
@@ -565,6 +596,7 @@ fn find_word(s: string, name: string) -> int64 {
     if (k < 0) {
       return -1;
     }
+
     var e: int64 = k + slen(name);
     var left_ok: bool = k == 0 || !ch_ident(s_at(s, k - 1));
     var right_ok: bool = e >= slen(s) || !ch_ident(s_at(s, e));
@@ -573,6 +605,7 @@ fn find_word(s: string, name: string) -> int64 {
     }
     i = k + 1;
   }
+
   return -1;
 }
 
@@ -584,6 +617,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   l.n = 0;
   l.cap = 0;
   lines_build(&l, text);
+
   var ln: int64 = line - 1;
   if (ln < 0) {
     ln = 0;
@@ -591,6 +625,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   if (ln >= l.n) {
     ln = l.n - 1;
   }
+
   var ls: int64 = l.starts[ln];
   var le: int64 = line_end(&l, text, ln);
   var off: int64 = ls + col - 1;
@@ -600,6 +635,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   if (off < ls) {
     off = ls;
   }
+
   var name: string = quoted_name(msg);
   var nl: int64 = slen(name);
   var end: int64 = off + len;
@@ -615,15 +651,18 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
       }
     }
   }
+
   if (end > le && le > off) {
     end = le;
   }
   if (end > slen(text)) {
     end = slen(text);
   }
+
   var p0: Pos = off_to_pos(&l, text, off);
   var p1: Pos = off_to_pos(&l, text, end);
   lines_free(&l);
+
   jw_key(w, "range");
   jw_obj(w);
   jw_key(w, "start");
@@ -631,6 +670,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   jw_kint(w, "line", p0.line);
   jw_kint(w, "character", p0.ch);
   jw_end_obj(w);
+
   jw_key(w, "end");
   jw_obj(w);
   jw_kint(w, "line", p1.line);
@@ -643,6 +683,7 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
   jw_obj(w);
   write_range(w, path, j_int(d, "line", 1), j_int(d, "column", 1),
               j_int(d, "length", 1), j_str(d, "message"), hold);
+
   var sev: string = j_str(d, "severity");
   var level: int64 = 3;
   if (s_eq(sev, "error")) {
@@ -651,11 +692,13 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
     level = 2;
   }
   jw_kint(w, "severity", level);
+
   var code: string = j_str(d, "code");
   if (slen(code) > 0) {
     jw_kstr(w, "code", code);
   }
   jw_kstr(w, "source", "mettle");
+
   var msg: Buf* = buf_new(256);
   buf_str(msg, j_str(d, "message"));
   var label: string = j_str(d, "label");
@@ -668,6 +711,7 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
     buf_str(msg, "\nhelp: ");
     buf_str(msg, help);
   }
+
   var notes: JNode* = j_get(d, "notes");
   var related: int64 = 0;
   if (notes != 0) {
@@ -682,8 +726,10 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
       nt = nt->next;
     }
   }
+
   jw_kstr(w, "message", buf_view(msg));
   buf_free(msg);
+
   if (related > 0) {
     jw_key(w, "relatedInformation");
     jw_arr(w);
@@ -705,8 +751,10 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
       }
       nt2 = nt2->next;
     }
+
     jw_end_arr(w);
   }
+
   jw_end_obj(w);
 }
 
@@ -723,6 +771,7 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
   var uri: string = path_to_uri(path);
   jw_kstr(&w, "uri", uri);
   s_free(uri);
+
   jw_key(&w, "diagnostics");
   jw_arr(&w);
   var i: int64 = 0;
@@ -732,12 +781,14 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
   }
   jw_end_arr(&w);
   jw_end_obj(&w);
+
   var last: string* = (string*)map_get(g_sent, path);
   if (!skip_same || last == 0 || !s_eq(*last, buf_view(b))) {
     store_text(g_sent, path, buf_view(b));
     rpc_notify("textDocument/publishDiagnostics", buf_view(b));
   }
   buf_free(b);
+
   i = 0;
   while (i < hold->len) {
     buf_free((Buf*)vec_get(hold, i));
@@ -757,6 +808,7 @@ fn publish_groups(r: Run*, groups: Vec*) {
     vec_push(files, str_box(s_dup(g->path)));
     i = i + 1;
   }
+
   if (prev != 0) {
     i = 0;
     while (i < prev->files->len) {
@@ -769,13 +821,16 @@ fn publish_groups(r: Run*, groups: Vec*) {
         }
         k = k + 1;
       }
+
       if (!still) {
         send_diags(*old, 0, skip);
       }
+
       s_free(*old);
       free(old);
       i = i + 1;
     }
+
     vec_free(prev->files);
     prev->files = files;
   } else {
@@ -791,10 +846,12 @@ export fn check_clear(path: string) {
   check_init();
   check_forget(path);
   store_text(g_warnings, path, "[]");
+
   var prev: Published* = (Published*)map_get(g_published, path);
   if (prev == 0) {
     return;
   }
+
   var i: int64 = 0;
   while (i < prev->files->len) {
     var old: string* = (string*)vec_get(prev->files, i);
@@ -805,6 +862,7 @@ export fn check_clear(path: string) {
     free(old);
     i = i + 1;
   }
+
   vec_clear(prev->files);
 }
 

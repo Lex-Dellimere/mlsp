@@ -21,6 +21,7 @@ export fn vec_push(v: Vec*, p: rawptr) {
     v->items = (rawptr*)realloc(v->items, nc * 8);
     v->cap = nc;
   }
+
   v->items[v->len] = p;
   v->len = v->len + 1;
 }
@@ -110,10 +111,12 @@ fn map_grow(m: Map*) {
   var old_vals: rawptr* = m->vals;
   var old_used: uint8* = m->used;
   var old_cap: int64 = m->cap;
+
   m->cap = old_cap * 2;
   m->keys = (string*)calloc(m->cap, 16);
   m->vals = (rawptr*)calloc(m->cap, 8);
   m->used = (uint8*)calloc(m->cap, 1);
+
   var i: int64 = 0;
   while (i < old_cap) {
     if (old_used[i] != (uint8)0) {
@@ -124,6 +127,7 @@ fn map_grow(m: Map*) {
     }
     i = i + 1;
   }
+
   free(old_keys);
   free(old_vals);
   free(old_used);
@@ -146,6 +150,7 @@ export fn map_put(m: Map*, key: string, val: rawptr) {
   if ((m->len + 1) * 2 > m->cap) {
     map_grow(m);
   }
+
   var i: int64 = map_slot(m, key);
   if (m->used[i] == (uint8)0) {
     m->used[i] = (uint8)1;
@@ -162,6 +167,7 @@ export fn map_del(m: Map*, key: string) -> bool {
   }
   m->used[i] = (uint8)0;
   m->len = m->len - 1;
+
   var mask: int64 = m->cap - 1;
   var j: int64 = (i + 1) & mask;
   while (m->used[j] != (uint8)0) {
@@ -172,6 +178,7 @@ export fn map_del(m: Map*, key: string) -> bool {
     map_put(m, k, v);
     j = (j + 1) & mask;
   }
+
   return true;
 }
 

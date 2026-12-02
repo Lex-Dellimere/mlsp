@@ -32,6 +32,7 @@ fn say(s: string) {
 fn replace_all(text: string, from: string, to: string) -> Buf* {
   var b: Buf* = buf_new(slen(text) + 64);
   var i: int64 = 0;
+
   while (true) {
     var k: int64 = s_find_from(text, from, i);
     if (k < 0) {
@@ -41,6 +42,7 @@ fn replace_all(text: string, from: string, to: string) -> Buf* {
     buf_str(b, to);
     i = k + slen(from);
   }
+
   buf_str(b, s_from(text, i));
   return b;
 }
@@ -51,6 +53,7 @@ fn send(s: Session*, body: string) {
   buf_int(b, slen(body));
   buf_str(b, "\r\n\r\n");
   buf_str(b, body);
+
   var off: int64 = 0;
   while (off < b->len) {
     var w: int64 = proc_write(s->proc.stdin_fd, &b->data[off], b->len - off);
@@ -80,6 +83,7 @@ fn next_message(s: Session*, ms: int64) -> string {
         return msg;
       }
     }
+
     if (s->dead) {
       return s_dup("");
     }
@@ -87,10 +91,12 @@ fn next_message(s: Session*, ms: int64) -> string {
     if (left <= 0) {
       return s_dup("");
     }
+
     var fds: int32[2];
     fds[0] = (int32)s->proc.stdout_fd;
     fds[1] = POLL_IN;
     sys_poll(&fds[0], 1, left);
+
     if (sys_revents(&fds[0], 0) != 0) {
       buf_reserve(s->inbuf, 65536);
       var r: int64 = proc_read(s->proc.stdout_fd,
@@ -102,6 +108,7 @@ fn next_message(s: Session*, ms: int64) -> string {
       }
     }
   }
+
   return s_dup("");
 }
 
@@ -117,6 +124,7 @@ fn take(s: Session*, msg: string, id: int64) -> bool {
   var a: Arena* = arena_init(65536);
   var j: JNode* = json_parse(a, msg);
   var answered: bool = false;
+
   if (j != 0) {
     var mid: JNode* = j_get(j, "id");
     var meth: string = j_str(j, "method");
@@ -129,6 +137,7 @@ fn take(s: Session*, msg: string, id: int64) -> bool {
       vec_push(s->diags, box);
     }
   }
+
   arena_free(a);
   return answered;
 }
@@ -141,12 +150,14 @@ fn wait_response(s: Session*, id: int64) -> bool {
       s_free(msg);
       return false;
     }
+
     var done: bool = take(s, msg, id);
     s_free(msg);
     if (done) {
       return true;
     }
   }
+
   return false;
 }
 
@@ -161,6 +172,7 @@ fn wait_diags(s: Session*, count: int64) -> bool {
     take(s, msg, -1);
     s_free(msg);
   }
+
   var ok: bool = s->diags->len >= count;
   var i: int64 = 0;
   while (i < s->diags->len && i < count) {
@@ -168,11 +180,13 @@ fn wait_diags(s: Session*, count: int64) -> bool {
     record(s, *box);
     i = i + 1;
   }
+
   var rest: Vec* = vec_new();
   while (i < s->diags->len) {
     vec_push(rest, vec_get(s->diags, i));
     i = i + 1;
   }
+
   vec_free(s->diags);
   s->diags = rest;
   return ok;
@@ -199,23 +213,28 @@ fn run_session(server: string, root: string, name: string,
   var fix: string = s_cat(root, "/tests/fixtures");
   var jpath: Buf* = buf_new(256);
   defer buf_free(jpath);
+
   buf_str(jpath, root);
   buf_str(jpath, "/tests/sessions/");
   buf_str(jpath, name);
   buf_str(jpath, ".jsonl");
+
   var raw: Buf* = sys_read_file(buf_view(jpath));
   if (raw == 0) {
     say("cannot read session\n");
     return false;
   }
+
   var script: Buf* = expand_fix(buf_view(raw), fix, wine);
   defer buf_free(script);
   buf_free(raw);
+
   var argv: string[1];
   argv[0] = server;
   var wine_argv: string[2];
   wine_argv[0] = "wine";
   wine_argv[1] = server;
+
   var o: ProcOptions;
   if (wine) {
     proc_options_init(&o, wine_argv);
@@ -225,6 +244,7 @@ fn run_session(server: string, root: string, name: string,
   o.stdin = PROC_PIPE;
   o.stdout = PROC_PIPE;
   o.stderr = PROC_NULL;
+
   var s: Session;
   s.inbuf = buf_new(65536);
   s.out = buf_new(65536);
@@ -234,15 +254,18 @@ fn run_session(server: string, root: string, name: string,
     s.fix = s_cat("/Z:", fix);
   }
   s.dead = false;
+
   if (proc_spawn(&o, &s.proc) != 0) {
     say("cannot start the server\n");
     return false;
   }
+
   var ok: bool = true;
   var text: string = buf_view(script);
   var i: int64 = 0;
   var n: int64 = slen(text);
   var a: Arena* = arena_init(65536);
+
   while (i < n && ok) {
     var e: int64 = s_find_from(text, "\n", i);
     if (e < 0) {
@@ -253,6 +276,7 @@ fn run_session(server: string, root: string, name: string,
     if (slen(line) == 0 || s_starts(line, "//")) {
       continue;
     }
+
     var j: JNode* = json_parse(a, line);
     if (j == 0) {
       say("bad session line: ");
@@ -261,6 +285,7 @@ fn run_session(server: string, root: string, name: string,
       ok = false;
       break;
     }
+
     if (j_get(j, "$wait") != 0) {
       if (!wait_diags(&s, j_int(j, "$wait", 1))) {
         buf_str(s.out, "timeout waiting for diagnostics\n");
@@ -268,6 +293,7 @@ fn run_session(server: string, root: string, name: string,
       }
       continue;
     }
+
     send(&s, line);
     var id: JNode* = j_get(j, "id");
     if (id != 0 && slen(j_str(j, "method")) > 0) {
@@ -277,8 +303,10 @@ fn run_session(server: string, root: string, name: string,
       }
     }
   }
+
   arena_free(a);
   proc_close_stdin(&s.proc);
+
   var st: ProcStatus;
   var r: int64 = proc_wait_timeout(&s.proc, 5000, &st);
   if (r != 1) {
@@ -291,22 +319,26 @@ fn run_session(server: string, root: string, name: string,
     buf_str(s.out, "\n");
   }
   proc_close(&s.proc);
+
   var epath: Buf* = buf_new(256);
   buf_str(epath, root);
   buf_str(epath, "/tests/sessions/");
   buf_str(epath, name);
   buf_str(epath, ".expected");
+
   if (bless) {
     sys_write_file(buf_view(epath), buf_view(s.out));
     buf_free(epath);
     return ok;
   }
+
   var want: Buf* = sys_read_file(buf_view(epath));
   if (want == 0) {
     buf_free(epath);
     say("  no expected file\n");
     return false;
   }
+
   if (!s_eq(buf_view(want), buf_view(s.out))) {
     show_difference(buf_view(want), buf_view(s.out));
     var apath: Buf* = buf_new(256);
@@ -317,6 +349,7 @@ fn run_session(server: string, root: string, name: string,
     buf_free(epath);
     return false;
   }
+
   buf_free(epath);
   return ok;
 }
@@ -325,6 +358,7 @@ fn show_difference(want: string, got: string) {
   var i: int64 = 0;
   var j: int64 = 0;
   var line: int64 = 1;
+
   while (true) {
     var e1: int64 = s_find_from(want, "\n", i);
     var e2: int64 = s_find_from(got, "\n", j);
@@ -334,6 +368,7 @@ fn show_difference(want: string, got: string) {
     if (e2 < 0) {
       e2 = slen(got);
     }
+
     var a: string = s_sub(want, i, e1);
     var b: string = s_sub(got, j, e2);
     if (!s_eq(a, b)) {
@@ -345,13 +380,16 @@ fn show_difference(want: string, got: string) {
       buf_str(lb, "\n  got:  ");
       buf_str(lb, b);
       buf_str(lb, "\n");
+
       say(buf_view(lb));
       buf_free(lb);
       return;
     }
+
     if (e1 >= slen(want) || e2 >= slen(got)) {
       return;
     }
+
     i = e1 + 1;
     j = e2 + 1;
     line = line + 1;
@@ -363,13 +401,16 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     say("usage: sessions SERVER [NAME...]\n");
     return 2;
   }
+
   var server: string = sys_realpath(arg(argv, 1));
   var root: string = sys_getenv("MBUILD_ROOT");
   if (slen(root) == 0) {
     root = sys_cwd();
   }
+
   var bless_env: string = sys_getenv("MLSP_BLESS");
   var bless: bool = slen(bless_env) > 0;
+
   var names: Vec* = vec_new();
   if (argc > 2) {
     var k: int32 = 2;
@@ -384,6 +425,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     var all: Vec* = vec_new();
     var kinds: Vec* = vec_new();
     sys_list_dir(dir, all, kinds);
+
     var i: int64 = 0;
     while (i < all->len) {
       var nm: string* = (string*)vec_get(all, i);
@@ -393,14 +435,17 @@ fn main(argc: int32, argv: cstring*) -> int32 {
       }
       i = i + 1;
     }
+
     sort_names(names);
   }
+
   var failed: int64 = 0;
   var i2: int64 = 0;
   while (i2 < names->len) {
     var nm2: string = *(string*)vec_get(names, i2);
     var t0: int64 = sys_now_ms();
     var ok: bool = run_session(server, root, nm2, bless);
+
     var lb: Buf* = buf_new(64);
     if (ok) {
       buf_str(lb, "ok    ");
@@ -416,6 +461,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     buf_free(lb);
     i2 = i2 + 1;
   }
+
   if (failed > 0) {
     return 1;
   }
@@ -437,6 +483,7 @@ fn sort_names(v: Vec*) {
         break;
       }
     }
+
     i = i + 1;
   }
 }

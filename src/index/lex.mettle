@@ -57,6 +57,7 @@ fn push_tok(lx: Lx*, kind: int32, start: int64, len: int64) {
     o->t = (Tok*)realloc(o->t, nc * sizeof(Tok));
     o->cap = nc;
   }
+
   var flags: int32 = 0;
   if (lx->nl > 0) {
     flags = flags | F_NL;
@@ -67,6 +68,7 @@ fn push_tok(lx: Lx*, kind: int32, start: int64, len: int64) {
   if (lx->depth > 0) {
     flags = flags | F_INTERP;
   }
+
   o->t[o->n].kind = kind;
   o->t[o->n].flags = flags;
   o->t[o->n].start = start;
@@ -101,23 +103,27 @@ fn two_char(a: int32, b: int32) -> bool {
   if (a == 46 && b == 46) {
     return true;
   }
+
   if (b == 61 && (a == 61 || a == 33 || a == 60 || a == 62 || a == 43 ||
       a == 45 || a == 42 || a == 47 || a == 37 || a == 38 || a == 124 ||
       a == 94)) {
     return true;
   }
+
   if ((a == 38 && b == 38) || (a == 124 && b == 124)) {
     return true;
   }
   if ((a == 43 && b == 43) || (a == 45 && b == 45)) {
     return true;
   }
+
   return false;
 }
 
 // the end of a char literal at i, or 0 when the quote starts none
 fn char_end(lx: Lx*, i: int64) -> int64 {
   var k: int64 = i + 1;
+
   if (at(lx, k) == 92) {
     k = k + 1;
     if (at(lx, k) == 120) {
@@ -133,6 +139,7 @@ fn char_end(lx: Lx*, i: int64) -> int64 {
   } else if (at(lx, k) != 10 && at(lx, k) != 0 && at(lx, k) != 39) {
     k = k + 1;
   }
+
   if (k < lx->n && at(lx, k) == 39) {
     return k + 1;
   }
@@ -144,12 +151,14 @@ fn lex_string(lx: Lx*, i: int64) -> int64 {
   var k: int64 = i + 1;
   var piece: int64 = i;
   var first: bool = true;
+
   while (true) {
     var c: int32 = at(lx, k);
     if (k >= lx->n || c == 10) {
       if (k > piece && at(lx, k - 1) == 13 && c == 10) {
         k = k - 1;
       }
+
       if (first) {
         push_tok(lx, T_STR, piece, k - piece);
       } else {
@@ -158,6 +167,7 @@ fn lex_string(lx: Lx*, i: int64) -> int64 {
       mark_unterm(lx);
       return k;
     }
+
     if (c == 34) {
       if (first) {
         push_tok(lx, T_STR, piece, k + 1 - piece);
@@ -166,6 +176,7 @@ fn lex_string(lx: Lx*, i: int64) -> int64 {
       }
       return k + 1;
     }
+
     if (c == 92) {
       if (at(lx, k + 1) == 10 || k + 1 >= lx->n) {
         k = k + 1;
@@ -174,16 +185,19 @@ fn lex_string(lx: Lx*, i: int64) -> int64 {
       }
       continue;
     }
+
     if (c == 123) {
       if (at(lx, k + 1) == 123) {
         k = k + 2;
         continue;
       }
+
       if (first) {
         push_tok(lx, T_STR_BEGIN, piece, k + 1 - piece);
       } else {
         push_tok(lx, T_STR_MID, piece, k + 1 - piece);
       }
+
       first = false;
       lx->depth = lx->depth + 1;
       var stop: int64 = lex_range(lx, k + 1);
@@ -193,18 +207,22 @@ fn lex_string(lx: Lx*, i: int64) -> int64 {
         o->t[o->n - 1].flags = o->t[o->n - 1].flags | F_UNTERM;
         return stop;
       }
+
       piece = stop;
       k = stop + 1;
       continue;
     }
+
     k = k + 1;
   }
+
   return k;
 }
 
 fn lex_asm_body(lx: Lx*, open: int64) -> int64 {
   var k: int64 = open + 1;
   var depth: int64 = 1;
+
   while (k < lx->n) {
     var c: int32 = at(lx, k);
     if (c == 59 || c == 35 || (c == 47 && at(lx, k + 1) == 47)) {
@@ -213,6 +231,7 @@ fn lex_asm_body(lx: Lx*, open: int64) -> int64 {
       }
       continue;
     }
+
     if (c == 47 && at(lx, k + 1) == 42) {
       k = k + 2;
       while (k < lx->n && !(at(lx, k) == 42 && at(lx, k + 1) == 47)) {
@@ -221,6 +240,7 @@ fn lex_asm_body(lx: Lx*, open: int64) -> int64 {
       k = k + 2;
       continue;
     }
+
     if (c == 123) {
       depth = depth + 1;
     } else if (c == 125) {
@@ -231,6 +251,7 @@ fn lex_asm_body(lx: Lx*, open: int64) -> int64 {
     }
     k = k + 1;
   }
+
   return lx->n;
 }
 
@@ -244,6 +265,7 @@ fn is_asm_word(lx: Lx*, s: int64, len: int64) -> bool {
 fn lex_range(lx: Lx*, from: int64) -> int64 {
   var i: int64 = from;
   var braces: int64 = 0;
+
   while (i < lx->n) {
     var c: int32 = at(lx, i);
     if (c == 10) {
@@ -255,16 +277,19 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
       i = i + 1;
       continue;
     }
+
     if (is_ws(c)) {
       lx->col0 = false;
       i = i + 1;
       continue;
     }
+
     if (c == 47 && at(lx, i + 1) == 47) {
       var s: int64 = i;
       while (i < lx->n && at(lx, i) != 10) {
         i = i + 1;
       }
+
       var e: int64 = i;
       if (e > s && at(lx, e - 1) == 13) {
         e = e - 1;
@@ -272,10 +297,12 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
       push_tok(lx, T_LINE_COMMENT, s, e - s);
       continue;
     }
+
     if (c == 47 && at(lx, i + 1) == 42) {
       var s2: int64 = i;
       var depth: int64 = 1;
       i = i + 2;
+
       while (i < lx->n && depth > 0) {
         if (at(lx, i) == 47 && at(lx, i + 1) == 42) {
           depth = depth + 1;
@@ -287,6 +314,7 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
           i = i + 1;
         }
       }
+
       if (i > lx->n) {
         i = lx->n;
       }
@@ -296,6 +324,7 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
       }
       continue;
     }
+
     if (ch_alpha(c) || (c >= 128 && !(i == 0 && c == 239 &&
         at(lx, 1) == 187 && at(lx, 2) == 191))) {
       var s3: int64 = i;
@@ -303,15 +332,18 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
         i = i + 1;
       }
       push_tok(lx, T_IDENT, s3, i - s3);
+
       if (is_asm_word(lx, s3, i - s3)) {
         var k: int64 = i;
         var nls: int32 = 0;
+
         while (k < lx->n && is_ws(at(lx, k))) {
           if (at(lx, k) == 10) {
             nls = nls + 1;
           }
           k = k + 1;
         }
+
         if (at(lx, k) == 123 && (lx->depth == 0 || nls == 0)) {
           lx->nl = nls;
           push_tok(lx, T_PUNCT, k, 1);
@@ -319,6 +351,7 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
           if (close > k + 1) {
             push_tok(lx, T_ASM, k + 1, close - k - 1);
           }
+
           if (close < lx->n) {
             push_tok(lx, T_PUNCT, close, 1);
             i = close + 1;
@@ -330,24 +363,29 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
       }
       continue;
     }
+
     if (ch_digit(c)) {
       var s4: int64 = i;
       while (i < lx->n && ch_ident(at(lx, i))) {
         i = i + 1;
       }
+
       if (at(lx, i) == 46 && ch_digit(at(lx, i + 1))) {
         i = i + 1;
         while (i < lx->n && ch_ident(at(lx, i))) {
           i = i + 1;
         }
       }
+
       push_tok(lx, T_NUM, s4, i - s4);
       continue;
     }
+
     if (c == 34) {
       i = lex_string(lx, i);
       continue;
     }
+
     if (c == 39) {
       var ce: int64 = char_end(lx, i);
       if (ce > 0) {
@@ -356,6 +394,7 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
         continue;
       }
     }
+
     if (lx->depth > 0) {
       if (c == 123) {
         braces = braces + 1;
@@ -366,34 +405,41 @@ fn lex_range(lx: Lx*, from: int64) -> int64 {
         braces = braces - 1;
       }
     }
+
     if (c >= 128) {
       push_tok(lx, T_OTHER, i, 3);
       i = i + 3;
       continue;
     }
+
     if (i + 1 < lx->n && two_char(c, at(lx, i + 1))) {
       push_tok(lx, T_PUNCT, i, 2);
       i = i + 2;
       continue;
     }
+
     push_tok(lx, T_PUNCT, i, 1);
     i = i + 1;
   }
+
   return i;
 }
 
 export fn lex(text: string) -> Toks* {
   var out: Toks* = new Toks;
   var lx: Lx;
+
   lx.p = text.chars;
   lx.n = (int64)text.length;
   lx.out = out;
   lx.nl = 0;
   lx.col0 = true;
   lx.depth = 0;
+
   lex_range(&lx, 0);
   out->trail_nl = lx.nl;
   out->code = (int64*)malloc((out->n + 1) * 8);
+
   var i: int64 = 0;
   while (i < out->n) {
     if (!tok_is_comment(&out->t[i])) {
@@ -402,6 +448,7 @@ export fn lex(text: string) -> Toks* {
     }
     i = i + 1;
   }
+
   return out;
 }
 

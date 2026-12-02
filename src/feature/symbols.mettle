@@ -28,6 +28,7 @@ struct SyFold {
 fn sy_squash(b: Buf*, s: string) {
   var gap: bool = false;
   var i: int64 = 0;
+
   while (i < slen(s)) {
     var c: int32 = s_at(s, i);
     if (ch_space(c)) {
@@ -60,6 +61,7 @@ fn sy_name(b: Buf*, d: Decl*) {
     sy_squash(b, d->name);
     return;
   }
+
   var i: int64 = 0;
   while (i < slen(d->sig) && !sy_word_at(d->sig, i, "impl")) {
     i = i + 1;
@@ -67,6 +69,7 @@ fn sy_name(b: Buf*, d: Decl*) {
   if (i >= slen(d->sig)) {
     i = 0;
   }
+
   sy_squash(b, s_from(d->sig, i));
 }
 
@@ -89,6 +92,7 @@ fn sy_ranges(w: JW*, fi: FileIndex*, d: Decl*) {
     a = sel.a;
     e = sel.b;
   }
+
   jw_key(w, "range");
   ft_range(w, fi, a, e);
   jw_key(w, "selectionRange");
@@ -100,6 +104,7 @@ fn sy_symbol(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*) {
   if (tmp->len == 0) {
     return;
   }
+
   jw_obj(w);
   jw_kstr(w, "name", buf_view(tmp));
   if (d->kind != K_IMPL) {
@@ -109,8 +114,10 @@ fn sy_symbol(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*) {
       jw_kstr(w, "detail", buf_view(tmp));
     }
   }
+
   jw_kint(w, "kind", ft_symbol_kind(d->kind));
   sy_ranges(w, fi, d);
+
   if (d->kids != 0 && d->kids->len > 0) {
     jw_key(w, "children");
     jw_arr(w);
@@ -121,6 +128,7 @@ fn sy_symbol(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*) {
     }
     jw_end_arr(w);
   }
+
   jw_end_obj(w);
 }
 
@@ -130,6 +138,7 @@ export fn feat_document_symbol(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   var tmp: Buf* = buf_new(256);
   defer buf_free(tmp);
   var w: JW = jw_new(out);
@@ -139,6 +148,7 @@ export fn feat_document_symbol(params: JNode*, out: Buf*) -> bool {
     sy_symbol(&w, tmp, fi, (Decl*)vec_get(fi->decls, i));
     i = i + 1;
   }
+
   jw_end_arr(&w);
   return true;
 }
@@ -172,6 +182,7 @@ fn sy_hit(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*, parent: Decl*,
   if (tmp->len == 0 || !sy_has(buf_view(tmp), q)) {
     return 0;
   }
+
   var r: SyRange = sy_name_range(d);
   jw_obj(w);
   jw_kstr(w, "name", buf_view(tmp));
@@ -181,6 +192,7 @@ fn sy_hit(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*, parent: Decl*,
   if (parent != 0) {
     jw_kstr(w, "containerName", parent->name);
   }
+
   jw_end_obj(w);
   return 1;
 }
@@ -192,6 +204,7 @@ fn sy_file_hits(w: JW*, tmp: Buf*, fi: FileIndex*, q: string,
   while (i < fi->decls->len && n < room) {
     var d: Decl* = (Decl*)vec_get(fi->decls, i);
     n = n + sy_hit(w, tmp, fi, d, 0, q);
+
     var j: int64 = 0;
     while ((d->kind == K_STRUCT || d->kind == K_ENUM) && j < d->kids->len &&
            n < room) {
@@ -203,6 +216,7 @@ fn sy_file_hits(w: JW*, tmp: Buf*, fi: FileIndex*, q: string,
     }
     i = i + 1;
   }
+
   return n;
 }
 
@@ -210,6 +224,7 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
   var q: string = j_str(params, "query");
   var w: JW = jw_new(out);
   jw_arr(&w);
+
   if (slen(q) > 0) {
     var tmp: Buf* = buf_new(256);
     defer buf_free(tmp);
@@ -217,6 +232,7 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
     idx_workspace(paths);
     var n: int64 = 0;
     var i: int64 = 0;
+
     while (i < paths->len && n < SY_MAX_HITS) {
       var path: string = str_from_cstr((cstring)vec_get(paths, i));
       var fi: FileIndex* = idx_get(path);
@@ -227,6 +243,7 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
     }
     vec_free(paths);
   }
+
   jw_end_arr(&w);
   return true;
 }
@@ -273,6 +290,7 @@ fn sy_close(f: SyFold*, fi: FileIndex*, stack: Vec*, depth: int64*, k: int32,
   if (sy_first_on_line(fi, line, t->start)) {
     last = line - 1;
   }
+
   while (stack->len > 0) {
     var v: int64 = (int64)vec_get(stack, stack->len - 1);
     stack->len = stack->len - 1;
@@ -289,17 +307,20 @@ fn sy_pairs(f: SyFold*, fi: FileIndex*) {
   var stack: Vec* = vec_new();
   var depth: int64[3];
   var i: int64 = 0;
+
   while (i < ts->ncode) {
     var t: Tok* = &ts->t[ts->code[i]];
     i = i + 1;
     if (t->kind != T_PUNCT || t->len != 1 || (t->flags & F_INTERP) != 0) {
       continue;
     }
+
     var c: int32 = s_at(fi->text, t->start);
     var k: int32 = sy_pair_kind(c);
     if (k < 0) {
       continue;
     }
+
     if (c == 123 || c == 91 || c == 40) {
       vec_push(stack, (rawptr)(line_of(&fi->lines, t->start) * 4 + (int64)k));
       depth[k] = depth[k] + 1;
@@ -307,6 +328,7 @@ fn sy_pairs(f: SyFold*, fi: FileIndex*) {
       sy_close(f, fi, stack, &depth[0], k, t);
     }
   }
+
   vec_free(stack);
 }
 
@@ -315,12 +337,14 @@ fn sy_comments(f: SyFold*, fi: FileIndex*) {
   var run_a: int64 = -1;
   var run_b: int64 = -2;
   var i: int64 = 0;
+
   while (i < ts->n) {
     var t: Tok* = &ts->t[i];
     i = i + 1;
     if (t->kind != T_BLOCK_COMMENT && t->kind != T_LINE_COMMENT) {
       continue;
     }
+
     var line: int64 = line_of(&fi->lines, t->start);
     if (t->kind == T_BLOCK_COMMENT) {
       var last: int64 = line_of(&fi->lines, t->start + t->len - 1);
@@ -333,6 +357,7 @@ fn sy_comments(f: SyFold*, fi: FileIndex*) {
       run_b = line;
     }
   }
+
   sy_fold_add(f, run_a, run_b, SY_FOLD_COMMENT);
 }
 
@@ -370,12 +395,14 @@ fn sy_imports(f: SyFold*, fi: FileIndex*) {
   var run_a: int64 = -1;
   var run_b: int64 = -1;
   var i: int64 = 0;
+
   while (i < fi->imports->len) {
     var im: Import* = (Import*)vec_get(fi->imports, i);
     i = i + 1;
     if (im->str_end <= im->str_start) {
       continue;
     }
+
     var a: int64 = sy_import_line(fi, im);
     var b: int64 = line_of(&fi->lines, im->str_end - 1);
     if (run_a < 0 || a > run_b + 1) {
@@ -386,6 +413,7 @@ fn sy_imports(f: SyFold*, fi: FileIndex*) {
       run_b = b;
     }
   }
+
   sy_fold_add(f, run_a, run_b, SY_FOLD_IMPORTS);
 }
 
@@ -397,15 +425,18 @@ fn sy_fold_write(w: JW*, f: SyFold*) {
       jw_obj(w);
       jw_kint(w, "startLine", i);
       jw_kint(w, "endLine", f->last[i]);
+
       if (f->kind[i] == (uint8)SY_FOLD_COMMENT) {
         jw_kstr(w, "kind", "comment");
       } else if (f->kind[i] == (uint8)SY_FOLD_IMPORTS) {
         jw_kstr(w, "kind", "imports");
       }
+
       jw_end_obj(w);
     }
     i = i + 1;
   }
+
   jw_end_arr(w);
 }
 
@@ -415,20 +446,24 @@ export fn feat_folding_range(params: JNode*, out: Buf*) -> bool {
     buf_str(out, "null");
     return true;
   }
+
   var f: SyFold;
   f.n = fi->lines.n;
   f.last = (int64*)malloc(f.n * 8);
   f.kind = (uint8*)calloc(f.n, 1);
   defer free(f.last);
   defer free(f.kind);
+
   var i: int64 = 0;
   while (i < f.n) {
     f.last[i] = -1;
     i = i + 1;
   }
+
   sy_pairs(&f, fi);
   sy_comments(&f, fi);
   sy_imports(&f, fi);
+
   var w: JW = jw_new(out);
   sy_fold_write(&w, &f);
   return true;

@@ -39,6 +39,7 @@ fn want_utf8(params: JNode*) -> bool {
   if (encs == 0 || encs->kind != J_ARR) {
     return false;
   }
+
   var e: JNode* = encs->first;
   while (e != 0) {
     if (e->kind == J_STR && s_eq(e->s, "utf-8")) {
@@ -46,6 +47,7 @@ fn want_utf8(params: JNode*) -> bool {
     }
     e = e->next;
   }
+
   return false;
 }
 
@@ -55,6 +57,7 @@ fn on_initialize(id: JNode*, params: JNode*) {
   var opts: JNode* = j_get(params, "initializationOptions");
   cfg_set_compiler(j_str(opts, "compiler"));
   cfg_set_stdlib(j_str(opts, "stdlib"));
+
   var ips: JNode* = j_get(opts, "importPaths");
   if (ips != 0 && ips->kind == J_ARR) {
     var ip: JNode* = ips->first;
@@ -65,6 +68,7 @@ fn on_initialize(id: JNode*, params: JNode*) {
       ip = ip->next;
     }
   }
+
   var folders: JNode* = j_get(params, "workspaceFolders");
   if (folders != 0 && folders->kind == J_ARR) {
     var f: JNode* = folders->first;
@@ -73,11 +77,13 @@ fn on_initialize(id: JNode*, params: JNode*) {
       f = f->next;
     }
   }
+
   if (slen(j_str(params, "rootUri")) > 0) {
     add_root_uri(j_str(params, "rootUri"));
   } else if (slen(j_str(params, "rootPath")) > 0) {
     cfg_add_root(j_str(params, "rootPath"));
   }
+
   var b: Buf* = buf_new(1024);
   var w: JW = jw_new(b);
   jw_obj(&w);
@@ -88,6 +94,7 @@ fn on_initialize(id: JNode*, params: JNode*) {
   } else {
     jw_kstr(&w, "positionEncoding", "utf-16");
   }
+
   jw_key(&w, "textDocumentSync");
   jw_obj(&w);
   jw_kbool(&w, "openClose", true);
@@ -99,12 +106,14 @@ fn on_initialize(id: JNode*, params: JNode*) {
   jw_end_obj(&w);
   feature_capabilities(&w);
   jw_end_obj(&w);
+
   jw_key(&w, "serverInfo");
   jw_obj(&w);
   jw_kstr(&w, "name", "mlsp");
   jw_kstr(&w, "version", VERSION);
   jw_end_obj(&w);
   jw_end_obj(&w);
+
   rpc_respond(id, buf_view(b));
   buf_free(b);
   g_initialized = true;
@@ -128,11 +137,13 @@ fn on_did_change(params: JNode*) {
   if (d == 0) {
     return;
   }
+
   d->version = j_int(j_get(params, "textDocument"), "version", d->version);
   var changes: JNode* = j_get(params, "contentChanges");
   if (changes == 0) {
     return;
   }
+
   var c: JNode* = changes->first;
   while (c != 0) {
     var range: JNode* = j_get(c, "range");
@@ -147,6 +158,7 @@ fn on_did_change(params: JNode*) {
     }
     c = c->next;
   }
+
   if (slen(d->path) > 0) {
     check_request(d->path, false, check_quiet_ms());
   }
@@ -161,6 +173,7 @@ fn on_did_save(params: JNode*) {
   if (text != 0 && text->kind == J_STR) {
     doc_replace_all(d, text->s);
   }
+
   if (slen(d->path) > 0) {
     check_request(d->path, true, 0);
   }
@@ -184,6 +197,7 @@ fn on_request(id: JNode*, meth: string, params: JNode*) {
     on_initialize(id, params);
     return;
   }
+
   if (!g_initialized) {
     rpc_error(id, -32002, "server not initialized");
     return;
@@ -192,11 +206,13 @@ fn on_request(id: JNode*, meth: string, params: JNode*) {
     rpc_error(id, -32600, "server is shutting down");
     return;
   }
+
   if (s_eq(meth, "shutdown")) {
     g_shutdown = true;
     rpc_respond(id, "null");
     return;
   }
+
   var b: Buf* = buf_new(4096);
   var handled: bool = feature_request(meth, params, b);
   if (handled) {
@@ -215,9 +231,11 @@ fn on_notification(meth: string, params: JNode*) {
     }
     return;
   }
+
   if (!g_initialized) {
     return;
   }
+
   if (s_eq(meth, "textDocument/didOpen")) {
     on_did_open(params);
   } else if (s_eq(meth, "textDocument/didChange")) {
@@ -237,6 +255,7 @@ fn handle(body: string) {
     arena_free(a);
     return;
   }
+
   var id: JNode* = j_get(msg, "id");
   var meth: string = j_str(msg, "method");
   var params: JNode* = j_get(msg, "params");
@@ -244,6 +263,7 @@ fn handle(body: string) {
     arena_free(a);
     return;
   }
+
   if (id != 0) {
     on_request(id, meth, params);
   } else {
@@ -257,12 +277,14 @@ export fn server_run() -> int32 {
   cfg_init();
   var body: Buf* = buf_new(65536);
   var fds: int32[16];
+
   while (!g_exit) {
     fds[0] = (int32)sys_stdin();
     fds[1] = POLL_IN;
     var n: int64 = 1 + check_fds(&fds[0], 1);
     var wait: int64 = check_wait_ms();
     sys_poll(&fds[0], n, wait);
+
     if (sys_revents(&fds[0], 0) != 0) {
       if (!rpc_fill()) {
         break;
@@ -271,6 +293,7 @@ export fn server_run() -> int32 {
         handle(buf_view(body));
       }
     }
+
     var i: int64 = 1;
     while (i < n) {
       if (sys_revents(&fds[0], i) != 0) {
@@ -278,8 +301,10 @@ export fn server_run() -> int32 {
       }
       i = i + 1;
     }
+
     check_tick();
   }
+
   check_cleanup();
   buf_free(body);
   return g_exit_code;

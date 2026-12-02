@@ -30,6 +30,7 @@ fn rs_ident_end(text: string, start: int64) -> int64 {
 fn rs_head_start(text: string) -> int64 {
   var i: int64 = 0;
   var steps: int64 = 0;
+
   while (steps < 16) {
     i = rs_skip_space(text, i);
     if (i < slen(text) && s_at(text, i) == 40) {
@@ -44,6 +45,7 @@ fn rs_head_start(text: string) -> int64 {
     }
     steps = steps + 1;
   }
+
   return -1;
 }
 
@@ -66,6 +68,7 @@ export fn rs_after_type_head(text: string) -> int64 {
 fn rs_angle_close(text: string, open_angle: int64) -> int64 {
   var depth: int64 = 0;
   var j: int64 = open_angle;
+
   while (j < slen(text)) {
     var byte: int32 = s_at(text, j);
     if (byte == 60) {
@@ -73,11 +76,13 @@ fn rs_angle_close(text: string, open_angle: int64) -> int64 {
     } else if (byte == 62 && !(j > 0 && s_at(text, j - 1) == 45)) {
       depth = depth - 1;
     }
+
     if (depth == 0) {
       return j;
     }
     j = j + 1;
   }
+
   return slen(text);
 }
 
@@ -102,11 +107,13 @@ fn rs_nth_argument(list: string, position: int64) -> string {
   var part_start: int64 = 0;
   var count: int64 = 0;
   var i: int64 = 0;
+
   while (i <= slen(list)) {
     var byte: int32 = 44;
     if (i < slen(list)) {
       byte = s_at(list, i);
     }
+
     if (byte == 44 && (depth <= 0 || i == slen(list))) {
       if (count == position) {
         return s_trim(s_sub(list, part_start, i));
@@ -119,8 +126,10 @@ fn rs_nth_argument(list: string, position: int64) -> string {
                byte == 41 || byte == 93) {
       depth = depth - 1;
     }
+
     i = i + 1;
   }
+
   return "";
 }
 
@@ -135,20 +144,24 @@ export fn rs_peel_layer(text: string) -> string {
   var trimmed: string = s_trim(text);
   var i: int64 = slen(trimmed) - 1;
   var depth: int64 = 0;
+
   if (i >= 0 && s_at(trimmed, i) == 42) {
     return s_trim(s_sub(trimmed, 0, i));
   }
+
   while (i >= 0 && s_at(trimmed, slen(trimmed) - 1) == 93) {
     if (s_at(trimmed, i) == 93) {
       depth = depth + 1;
     } else if (s_at(trimmed, i) == 91) {
       depth = depth - 1;
     }
+
     if (depth == 0) {
       return s_trim(s_sub(trimmed, 0, i));
     }
     i = i - 1;
   }
+
   return trimmed;
 }
 
@@ -174,17 +187,20 @@ fn rs_strip_qualifier(text: string) -> string {
 export fn rs_function_return(text: string) -> string {
   var depth: int64 = 0;
   var j: int64 = rs_after_type_head(text);
+
   while (j < slen(text)) {
     if (s_at(text, j) == 40) {
       depth = depth + 1;
     } else if (s_at(text, j) == 41) {
       depth = depth - 1;
     }
+
     if (depth <= 0) {
       break;
     }
     j = j + 1;
   }
+
   j = rs_skip_space(text, j + 1);
   if (j + 1 >= slen(text) || s_at(text, j) != 45 || s_at(text, j + 1) != 62) {
     return "";
@@ -200,6 +216,7 @@ export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
     }
     i = i + 1;
   }
+
   if (bindings->count < 8 && slen(value) > 0) {
     bindings->names[bindings->count] = name;
     bindings->values[bindings->count] = value;
@@ -232,13 +249,16 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
   if (bindings->count == 0) {
     return text;
   }
+
   var out: Buf* = buf_new(slen(text) + 32);
   defer buf_free(out);
   var changed: bool = false;
   var i: int64 = 0;
+
   while (i < slen(text)) {
     var end: int64 = rs_ident_end(text, i);
     var value: string = rs_binding_value(bindings, s_sub(text, i, end));
+
     if (end == i || !ch_alpha(s_at(text, i))) {
       buf_byte(out, s_at(text, i));
       end = i + 1;
@@ -250,6 +270,7 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
     }
     i = end;
   }
+
   if (!changed) {
     return text;
   }
@@ -269,6 +290,7 @@ fn rs_is_generic_name(decl: Decl*, word: string) -> bool {
 
 export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
   var i: int64 = 0;
+
   while (i < slen(text)) {
     var end: int64 = rs_ident_end(text, i);
     if (end > i && ch_alpha(s_at(text, i)) &&
@@ -280,6 +302,7 @@ export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
     }
     i = end;
   }
+
   return false;
 }
 
@@ -290,6 +313,7 @@ export fn rs_unify_types(decl: Decl*, bindings: RsBinding*, param_text: string,
   if (depth > 6 || slen(arg_type) == 0) {
     return;
   }
+
   if (rs_is_generic_name(decl, param_type)) {
     rs_binding_add(bindings, param_type, arg_type);
   } else if (rs_has_layer(param_type)) {
@@ -317,6 +341,7 @@ export fn rs_builtin_member(resolved: RsResult*, name: string,
   var is_array: bool = slen(text) > 0 && s_at(text, slen(text) - 1) == 93;
   var is_string: bool = resolved->decl == 0 &&
       s_eq(rs_type_head(text), "string") && slen(rs_type_suffix(text)) == 0;
+
   if ((is_array || is_string) && s_eq(name, "length")) {
     rs_set_value(member, "int64", resolved->scope_file);
   } else if (is_array && s_eq(name, "data")) {
@@ -325,5 +350,6 @@ export fn rs_builtin_member(resolved: RsResult*, name: string,
   } else if (is_string && s_eq(name, "chars")) {
     rs_set_value(member, "uint8*", resolved->scope_file);
   }
+
   return member->kind != RS_NONE;
 }

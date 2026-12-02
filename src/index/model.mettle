@@ -86,6 +86,7 @@ export fn fi_new(path: string, text: string, gen: int64) -> FileIndex* {
   fi->toks = lex(fi->text);
   lines_build(&fi->lines, fi->text);
   fi->gen = gen;
+
   fi->decls = vec_new();
   fi->fns = vec_new();
   fi->imports = vec_new();
@@ -103,10 +104,12 @@ export fn decl_new(fi: FileIndex*, kind: int32) -> Decl* {
   d->type_text = d->name;
   d->owner = d->name;
   d->mname = d->name;
+
   d->init_t0 = -1;
   d->init_t1 = -1;
   d->body_start = -1;
   d->body_end = -1;
+
   vec_push(fi->all, (rawptr)d);
   return d;
 }
@@ -134,11 +137,13 @@ export fn fi_free(fi: FileIndex*) {
   if (fi == 0) {
     return;
   }
+
   var i: int64 = 0;
   while (i < fi->all->len) {
     decl_free((Decl*)vec_get(fi->all, i));
     i = i + 1;
   }
+
   i = 0;
   while (i < fi->imports->len) {
     var im: Import* = (Import*)vec_get(fi->imports, i);
@@ -147,6 +152,7 @@ export fn fi_free(fi: FileIndex*) {
     free(im);
     i = i + 1;
   }
+
   vec_free(fi->all);
   vec_free(fi->imports);
   vec_free(fi->decls);

@@ -82,6 +82,7 @@ fn hn_pick(a: Arena*, d: Doc*, range: JNode*, recs: Vec*) {
 fn hn_label(b: Buf*, r: JNode*) {
   var kind: string = j_str(r, "kind");
   var subject: string = j_str(r, "subject");
+
   if (s_ends(kind, "-drop") || s_eq(kind, "drop-runs")) {
     if (s_starts(subject, "__")) {
       buf_str(b, "temp dropped");
@@ -111,16 +112,19 @@ fn hn_has(list: string, item: string, sep: string) -> bool {
     if (k < 0) {
       return false;
     }
+
     var e: int64 = k + slen(item);
     var front: bool = k == 0;
     if (k >= slen(sep) && s_eq(s_sub(list, k - slen(sep), k), sep)) {
       front = true;
     }
+
     if (front && (e == slen(list) || s_starts(s_from(list, e), sep))) {
       return true;
     }
     i = k + 1;
   }
+
   return false;
 }
 
@@ -128,12 +132,14 @@ fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
   var one: Buf* = buf_new(64);
   defer buf_free(one);
   hn_label(one, r);
+
   if (!hn_has(buf_view(label), buf_view(one), ", ")) {
     if (label->len > 0) {
       buf_str(label, ", ");
     }
     buf_str(label, buf_view(one));
   }
+
   var reason: string = j_str(r, "reason");
   if (slen(reason) > 0 && !hn_has(buf_view(tip), reason, "\n\n")) {
     if (tip->len > 0) {
@@ -159,6 +165,7 @@ export fn feat_inlay_hint(params: JNode*, out: Buf*) -> bool {
   var recs: Vec* = vec_new();
   defer vec_free(recs);
   hn_pick(a, d, j_get(params, "range"), recs);
+
   var label: Buf* = buf_new(64);
   defer buf_free(label);
   var tip: Buf* = buf_new(256);
@@ -166,15 +173,18 @@ export fn feat_inlay_hint(params: JNode*, out: Buf*) -> bool {
   var w: JW = jw_new(out);
   jw_arr(&w);
   var i: int64 = 0;
+
   while (i < recs->len) {
     var line: int64 = j_int((JNode*)vec_get(recs, i), "line", 1);
     buf_clear(label);
     buf_clear(tip);
+
     while (i < recs->len &&
            j_int((JNode*)vec_get(recs, i), "line", 1) == line) {
       hn_add(label, tip, (JNode*)vec_get(recs, i));
       i = i + 1;
     }
+
     jw_obj(&w);
     hn_pos(&w, d, "position", hn_line_end(d, line - 1));
     jw_kstr(&w, "label", buf_view(label));
@@ -182,6 +192,7 @@ export fn feat_inlay_hint(params: JNode*, out: Buf*) -> bool {
     jw_kstr(&w, "tooltip", buf_view(tip));
     jw_end_obj(&w);
   }
+
   jw_end_arr(&w);
   return true;
 }
@@ -229,11 +240,13 @@ fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
     if (k->start >= stop) {
       break;
     }
+
     if (k->kind == T_PUNCT && k->len == 1) {
       var b: int32 = s_at(t, k->start);
       if (b == c && depth <= 0) {
         return k->start;
       }
+
       if (b == 40 || b == 91 || b == 123) {
         depth = depth + 1;
       } else if (b == 41 || b == 93 || b == 125) {
@@ -242,6 +255,7 @@ fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
     }
     i = i + 1;
   }
+
   return stop;
 }
 
@@ -279,11 +293,13 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
   if (line < 0 || line >= d->lines.n) {
     return false;
   }
+
   var ls: int64 = d->lines.starts[line];
   var at: int64 = ls + j_int(f, "column", 1) - 1;
   if (at < ls || at >= slen(t)) {
     return false;
   }
+
   var first: int64 = ls;
   while (first < slen(t) && (s_at(t, first) == 32 || s_at(t, first) == 9)) {
     first = first + 1;
@@ -291,16 +307,19 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
   var indent: string = s_sub(t, ls, first);
   var kind: string = j_str(f, "kind");
   var text: string = j_str(f, "text");
+
   var tk: Toks* = lex(t);
   defer toks_free(tk);
   var tx: Buf* = buf_new(128);
   defer buf_free(tx);
   var a: int64 = ls;
   var b: int64 = ls;
+
   var shown: string = s_trim(text);
   if (s_ends(shown, ";")) {
     shown = s_sub(shown, 0, slen(shown) - 1);
   }
+
   if (s_eq(kind, "insert-before")) {
     hn_put(title, "insert ", shown, "");
     hn_put(tx, indent, text, "\n");
@@ -309,10 +328,12 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
     if (s_eq(kind, "assign-hold")) {
       from_tok = hn_tok_at(tk, first);
     }
+
     b = hn_find_top(t, tk, from_tok, 59, slen(t));
     if (b >= slen(t)) {
       return false;
     }
+
     if (s_eq(kind, "insert-after")) {
       b = b + 1;
       a = b;
@@ -326,6 +347,7 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
       if (a < 0) {
         return false;
       }
+
       var call: string = s_sub(t, a, b);
       hn_put(title, "wrap ", hn_short(call, "the value"), " in drop");
       hn_put(tx, "drop(", call, ")");
@@ -335,6 +357,7 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
       if (eq >= b) {
         return false;
       }
+
       var target: string = s_trim(s_sub(t, a, eq));
       hn_put(title, "drop ", hn_short(target, "the old value"),
              " before assigning");
@@ -347,6 +370,7 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
       return false;
     }
   }
+
   var w: JW = jw_new(ed);
   jw_arr(&w);
   jw_obj(&w);
@@ -365,9 +389,11 @@ fn hn_action(w: JW*, d: Doc*, title: string, edit: string) {
   var key: Buf* = buf_new(128);
   defer buf_free(key);
   json_escape(key, d->uri);
+
   jw_obj(w);
   jw_kstr(w, "title", title);
   jw_kstr(w, "kind", "quickfix");
+
   jw_key(w, "edit");
   jw_obj(w);
   jw_key(w, "changes");
@@ -385,12 +411,14 @@ export fn feat_code_action(params: JNode*, out: Buf*) -> bool {
   var d: Doc* = hn_doc(params);
   var f: JNode* = hn_first(hn_root(a, d), "fixes");
   var range: JNode* = j_get(params, "range");
+
   var edit: Buf* = buf_new(256);
   defer buf_free(edit);
   var title: Buf* = buf_new(64);
   defer buf_free(title);
   var w: JW = jw_new(out);
   jw_arr(&w);
+
   while (f != 0) {
     buf_clear(edit);
     buf_clear(title);
@@ -401,6 +429,7 @@ export fn feat_code_action(params: JNode*, out: Buf*) -> bool {
     }
     f = f->next;
   }
+
   jw_end_arr(&w);
   return true;
 }

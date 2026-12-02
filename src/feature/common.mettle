@@ -85,6 +85,7 @@ export fn ft_symbol_kind(kind: int32) -> int64 {
   if (kind == K_TYPE) {
     return 26;
   }
+
   return 12;
 }
 
@@ -118,5 +119,6 @@ export fn ft_item_kind(kind: int32) -> int64 {
   if (kind == K_TYPE) {
     return 25;
   }
+
   return 3;
 }

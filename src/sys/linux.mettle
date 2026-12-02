@@ -41,11 +41,13 @@ export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
   if (t > 2000000000) {
     t = 2000000000;
   }
+
   var i: int64 = 0;
   while (i < n) {
     fds[i * 2 + 1] = fds[i * 2 + 1] & 65535;
     i = i + 1;
   }
+
   var ts: int64[2];
   var tsp: int64* = &ts[0];
   if (t < 0) {
@@ -54,6 +56,7 @@ export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
     ts[0] = t / 1000;
     ts[1] = (t % 1000) * 1000000;
   }
+
   var r: int64 = syscall(LINUX_SYS_PPOLL, fds, n, tsp, 0, 8);
   return r;
 }
@@ -142,15 +145,18 @@ export fn sys_read_file(path: string) -> Buf* {
   if (fs_is_dir(path)) {
     return 0;
   }
+
   var fd: int64 = file_open(path, FILE_READ);
   if (fd < 0) {
     return 0;
   }
+
   var size: int64 = file_size(fd);
   if (size < 0) {
     file_close(fd);
     return 0;
   }
+
   var b: Buf* = buf_new(size + 1);
   var off: int64 = 0;
   while (off < size) {
@@ -165,6 +171,7 @@ export fn sys_read_file(path: string) -> Buf* {
     }
     off = off + r;
   }
+
   b->len = off;
   file_close(fd);
   return b;
@@ -175,9 +182,11 @@ export fn sys_write_file(path: string, text: string) -> bool {
   if (fd < 0) {
     return false;
   }
+
   var n: int64 = (int64)text.length;
   var off: int64 = 0;
   var ok: bool = true;
+
   while (off < n) {
     var w: int64 = file_write_at(fd, &text.chars[off], n - off, off);
     if (w <= 0) {
@@ -186,6 +195,7 @@ export fn sys_write_file(path: string, text: string) -> bool {
     }
     off = off + w;
   }
+
   file_close(fd);
   return ok;
 }
@@ -289,9 +299,11 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
   if (fs_dir_open(path, &d) != 0) {
     return false;
   }
+
   var e: FsDirEntry;
   while (fs_dir_next(&d, &e) == 1) {
     var kind: int64 = 0;
+
     if (e.kind == FS_FILE) {
       kind = ENT_FILE;
     } else if (e.kind == FS_DIR) {
@@ -305,6 +317,7 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
       }
       s_free(full);
     }
+
     if (kind != 0) {
       var nm: string* = (string*)malloc(16);
       *nm = s_dup(e.name);
@@ -312,6 +325,7 @@ export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
       vec_push(kinds, (rawptr)kind);
     }
   }
+
   fs_dir_close(&d);
   return true;
 }
@@ -331,10 +345,12 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   var n: int64 = argv->len;
   var args: string* = (string*)malloc(n * 16);
   var i: int64 = 0;
+
   while (i < n) {
     args[i] = *(string*)vec_get(argv, i);
     i = i + 1;
   }
+
   var view: string[] = { data: args, length: n };
   var o: ProcOptions;
   proc_options_init(&o, view);
@@ -342,6 +358,7 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
   o.stdin = PROC_NULL;
   o.stdout = PROC_PIPE;
   o.stderr = PROC_PIPE;
+
   var c: Child* = new Child;
   var r: int64 = proc_spawn(&o, &c->proc);
   free(args);
@@ -349,6 +366,7 @@ export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
     free(c);
     return 0;
   }
+
   c->out_fd = c->proc.stdout_fd;
   c->err_fd = c->proc.stderr_fd;
   c->proc.stdout_fd = -1;
@@ -371,6 +389,7 @@ export fn sys_child_pump(fd_slot: int64*, into: Buf*) -> bool {
   if (*fd_slot < 0) {
     return false;
   }
+
   var tmp: uint8[16384];
   var r: int64 = proc_read(*fd_slot, &tmp[0], 16384);
   if (r > 0) {
@@ -380,6 +399,7 @@ export fn sys_child_pump(fd_slot: int64*, into: Buf*) -> bool {
   if (r == -11) {
     return true;
   }
+
   close_slot(fd_slot);
   return false;
 }
@@ -416,8 +436,10 @@ export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
   if (c == 0) {
     return 0;
   }
+
   var deadline: int64 = sys_now_ms() + timeout_ms;
   var fds: int32[4];
+
   while (c->out_fd >= 0 || c->err_fd >= 0) {
     var left: int64 = deadline - sys_now_ms();
     if (left <= 0) {
@@ -425,11 +447,13 @@ export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
       sys_child_free(c);
       return 0;
     }
+
     fds[0] = (int32)c->out_fd;
     fds[1] = POLL_IN;
     fds[2] = (int32)c->err_fd;
     fds[3] = POLL_IN;
     sys_poll(&fds[0], 2, left);
+
     if (sys_revents(&fds[0], 0) != 0) {
       sys_child_pump(&c->out_fd, c->out);
     }
@@ -437,6 +461,7 @@ export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
       sys_child_pump(&c->err_fd, c->out);
     }
   }
+
   sys_child_finish(c);
   var r: Buf* = buf_new(c->out->len + 1);
   buf_bytes(r, c->out->data, c->out->len);

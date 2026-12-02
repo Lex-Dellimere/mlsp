@@ -41,6 +41,7 @@ fn lines_push(l: Lines*, off: int64) {
     l->starts = (int64*)realloc(l->starts, nc * 8);
     l->cap = nc;
   }
+
   l->starts[l->n] = off;
   l->n = l->n + 1;
 }
@@ -80,6 +81,7 @@ export fn line_end(l: Lines*, text: string, line: int64) -> int64 {
 export fn utf8_len_at(text: string, i: int64) -> int64 {
   var c: int32 = (int32)text.chars[i];
   var n: int64 = 1;
+
   if (c >= 240) {
     n = 4;
   } else if (c >= 224) {
@@ -87,6 +89,7 @@ export fn utf8_len_at(text: string, i: int64) -> int64 {
   } else if (c >= 192) {
     n = 2;
   }
+
   if (i + n > (int64)text.length) {
     return 1;
   }
@@ -111,9 +114,11 @@ export fn pos_to_off(l: Lines*, text: string, line: int64,
   if (line >= l->n) {
     return (int64)text.length;
   }
+
   var i: int64 = l->starts[line];
   var e: int64 = line_end(l, text, line);
   var units: int64 = 0;
+
   while (i < e && units < ch) {
     var len: int64 = utf8_len_at(text, i);
     var u: int64 = units_of(len);
@@ -123,6 +128,7 @@ export fn pos_to_off(l: Lines*, text: string, line: int64,
     units = units + u;
     i = i + len;
   }
+
   return i;
 }
 
@@ -150,6 +156,7 @@ export fn off_to_pos(l: Lines*, text: string, off: int64) -> Pos {
   if (o < 0) {
     o = 0;
   }
+
   var p: Pos;
   p.line = line_of(l, o);
   p.ch = off_col(l, text, o, p.line);
