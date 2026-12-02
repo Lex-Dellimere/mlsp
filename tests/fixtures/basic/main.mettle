@@ -1,0 +1,15 @@
+import "std/io";
+import "shapes";
+
+// adds one to a number
+fn bump(n: int32) -> int32 {
+  return n + 1;
+}
+
+fn main() -> int32 {
+  var spare: int32 = 3;
+  var p: Point = { x: 1, y: 2 };
+  var total: int32 = p.sum() + bump(2);
+  println("total {total}");
+  return 0;
+}

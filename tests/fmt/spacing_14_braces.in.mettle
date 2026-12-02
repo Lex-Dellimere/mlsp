@@ -1,0 +1,20 @@
+struct P { x: int32; y: int32;}
+struct Q{x: int32; y: int32; }
+
+fn nop(){}
+fn nop2() { }
+fn nop3() {  }
+fn id(v: int32) -> int32{
+  return v;
+}
+
+fn show(p: P, k: int32) -> int32 { return p.x + k; }
+
+fn main() -> int32 {
+  var p: P = {x: 1, y: 2};
+  var q: P = { x: 3, y: 4};
+  var r: int32 = show({x: 1,y: 2}, 5);
+  if (p.x == 1){ r = r + 1;}else{ r = 0; }
+  while (r > 100) {r = r - 1;}
+  return id(r) + q.x;
+}

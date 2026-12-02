@@ -1,0 +1,14 @@
+fn name(c: int32) -> int32 {
+  switch (c) {
+    case 1: {
+      return 10;
+    }
+    case 2: {
+      return 20;
+    }
+    default: {
+      return 0;
+    }
+  }
+  return 0;
+}

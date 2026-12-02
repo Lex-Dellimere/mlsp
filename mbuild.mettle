@@ -1,0 +1,20 @@
+import "mbuild/api";
+
+fn project() {
+  mb_package("mlsp", "0.1.0");
+  mb_meta("description", "a language server for Mettle");
+  mb_import_root("src");
+  mb_bin("mlsp", "src/main.mettle");
+  mb_bin("mfmt", "src/mfmt.mettle");
+  mb_test_bin("server", "src/main.mettle");
+  mb_test_set("server", "run", "false");
+  mb_test_bin("sessions", "tests/sessions.mettle");
+  mb_test_set("sessions", "run", "false");
+  mb_test_cmd("replay", "sessions {{image:server}");
+  mb_test_set("replay", "matrix", "linux/debug");
+  mb_test_bin("lex", "tests/lex_test.mettle");
+  mb_test_bin("fmt", "tests/fmt.mettle");
+}
+
+fn deps() {
+}

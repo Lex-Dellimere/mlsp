@@ -1,0 +1,27 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"positionEncoding":"utf-8","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"foldingRangeProvider":true,"definitionProvider":true,"hoverProvider":true,"documentHighlightProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"completionProvider":{"triggerCharacters":[".",">"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"codeActionProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true},"serverInfo":{"name":"mlsp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":2,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":3,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":4,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":5,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":2}}
+{"jsonrpc":"2.0","id":6,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":2}}
+{"jsonrpc":"2.0","id":7,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":8,"result":{"signatures":[{"label":"method bump(by: int32)","parameters":[{"label":[12,21]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":9,"result":{"signatures":[{"label":"export fn Vec2_dot(a: Vec2, b: Vec2) -> float64","parameters":[{"label":[19,26]},{"label":[28,35]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":10,"result":{"signatures":[{"label":"export fn Vec2_dot(a: Vec2, b: Vec2) -> float64","parameters":[{"label":[19,26]},{"label":[28,35]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":11,"result":{"signatures":[{"label":"fn Tally_reset__ptr(t: Tally*)","parameters":[{"label":[20,29]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":12,"result":{"signatures":[{"label":"method shift(dx: float64, dy: float64)","parameters":[{"label":[13,24]},{"label":[26,37]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":13,"result":{"signatures":[{"label":"fn larger<T>(a: T, b: T) -> T","parameters":[{"label":[13,17]},{"label":[19,23]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":14,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":2}}
+{"jsonrpc":"2.0","id":15,"result":{"signatures":[{"label":"fn larger<T>(a: T, b: T) -> T","parameters":[{"label":[13,17]},{"label":[19,23]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":16,"result":{"signatures":[{"label":"export fn dist_sq(ax: float64, ay: float64, bx: float64, by: float64) -> float64","parameters":[{"label":[18,29]},{"label":[31,42]},{"label":[44,55]},{"label":[57,68]}]}],"activeSignature":0,"activeParameter":3}}
+{"jsonrpc":"2.0","id":17,"result":{"signatures":[{"label":"export fn half(v: float64) -> float64","parameters":[{"label":[15,25]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":18,"result":{"signatures":[{"label":"export fn weigh_corners(top_left: Vec2, top_right: Vec2, bottom_left: Vec2, bottom_right: Vec2, centre_point: Vec2) -> float64","parameters":[{"label":[24,38]},{"label":[40,55]},{"label":[57,74]},{"label":[76,94]},{"label":[96,114]}]}],"activeSignature":0,"activeParameter":3}}
+{"jsonrpc":"2.0","id":19,"result":{"signatures":[{"label":"Square(float64)","parameters":[{"label":[7,14]}]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":20,"result":{"signatures":[{"label":"Empty","parameters":[]}],"activeSignature":0,"activeParameter":0}}
+{"jsonrpc":"2.0","id":21,"result":{"signatures":[{"label":"fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32","parameters":[{"label":[8,20]},{"label":[22,33]},{"label":[35,47]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":22,"result":null}
+{"jsonrpc":"2.0","id":23,"result":null}
+{"jsonrpc":"2.0","id":24,"result":null}
+{"jsonrpc":"2.0","id":25,"result":null}
+{"jsonrpc":"2.0","id":26,"result":null}
+exit 0

@@ -1,0 +1,3 @@
+fn crlf() -> int32 {
+  return 1; // c
+}

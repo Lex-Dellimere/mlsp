@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/symbols","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/symbols/main.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\nimport \"std/mem\";\nimport \"std/conv\";\nimport \"shapes\";\n\n// the largest grid the program draws\n// and the label it prints first\nconst LIMIT: int32 = 64;\nconst GREETING: string = \"héllo 😀\"; const AFTER_GREETING: int32 = 2;\nvar counter: int64 = 0;\ntype Percent = int32 where value >= 0 && value <= 100;\n\nextern fn labs(x: int64) -> int64;\n\n/* a block comment\n   that spans\n   three lines */\nstruct Vec2 {\n  x: float64;\n  y: float64;\n\n  method length_sq() -> float64 {\n    return this.x * this.x + this.y * this.y;\n  }\n\n  method shift(dx: float64, dy: float64) {\n    this.x = this.x + dx;\n    this.y = this.y + dy;\n  }\n}\n\nenum Token {\n  Word(string),\n  Number(int64),\n  Eof\n}\n\ntrait Describe {\n  fn describe(self: Self) -> string;\n}\n\nimpl Describe for Vec2 {\n  fn describe(self: Self) -> string {\n    return \"vec2\";\n  }\n}\n\nexport fn Vec2_dot(a: Vec2, b: Vec2) -> float64 {\n  return a.x * b.x + a.y * b.y;\n}\n\nfn first<T>(xs: T[]) -> T {\n  return xs[0];\n}\n\nfn nothing() {\n}\n\nfn total(\n  a: int32,\n  b: int32\n) -> int32 {\n  if (a > b) {\n    return a;\n  } else {\n    return b;\n  }\n}\n\n// a single comment line\n\n@test fn adds_up() -> int32 {\n  if (total(1, 2) != 2) { return 1; }\n  return 0;\n}\n\nfn main() -> int32 {\n  var sizes: int32[4] = [\n    1,\n    2,\n    3,\n    4\n  ];\n  var sum: int32 = total(\n    sizes[0],\n    sizes[1]\n  );\n  counter = counter + (int64)sum;\n  println(\"sum {sum}\");\n  return 0;\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"workspace/symbol","params":{"query":"Vec2"}}
+{"jsonrpc":"2.0","id":3,"method":"workspace/symbol","params":{"query":"main"}}
+{"jsonrpc":"2.0","id":4,"method":"workspace/symbol","params":{"query":"circ"}}
+{"jsonrpc":"2.0","id":5,"method":"workspace/symbol","params":{"query":"round"}}
+{"jsonrpc":"2.0","id":6,"method":"workspace/symbol","params":{"query":"SHIFT"}}
+{"jsonrpc":"2.0","id":7,"method":"workspace/symbol","params":{"query":""}}
+{"jsonrpc":"2.0","id":8,"method":"workspace/symbol","params":{"query":"zzzz"}}
+{"jsonrpc":"2.0","id":9,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

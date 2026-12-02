@@ -1,0 +1,25 @@
+struct Pair { a: int32; b: int32; }
+
+enum Kind { Plain, Boxed(int32) }
+
+fn weight(k: Kind) -> int32 {
+  var w: int32 = 0;
+  match (k) {
+    case Plain: { w = 1; }
+    case Boxed(n): { w = n; }
+  }
+  return w;
+}
+
+fn pick(p: Pair, f: Fn(int32) -> int32) -> int32 {
+  var q: Pair = { a: 1, b: 2 };
+  var total: int32 = q.a + q.b + p.a + f(1);
+  outer: for i in 0..3 {
+    if (i == 2) { continue outer; }
+    switch (total) {
+      case 1: { return 1; }
+      default: { total = total + 1; }
+    }
+  }
+  return total;
+}

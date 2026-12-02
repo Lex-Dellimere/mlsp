@@ -1,0 +1,18 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"positionEncoding":"utf-8","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"foldingRangeProvider":true,"definitionProvider":true,"hoverProvider":true,"documentHighlightProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"completionProvider":{"triggerCharacters":[".",">"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"codeActionProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true},"serverInfo":{"name":"mlsp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":2,"result":[{"label":"std/","kind":19},{"label":"geo/","kind":19},{"label":"mlsp/","kind":19},{"label":"mbuild/","kind":19},{"label":"lib/","kind":19},{"label":"main","kind":17},{"label":"mathx","kind":17},{"label":"pkg/","kind":19},{"label":"shapes","kind":17},{"label":"stdlib/","kind":19}]}
+{"jsonrpc":"2.0","id":3,"result":[{"label":"io","kind":17},{"label":"mem","kind":17},{"label":"net/","kind":19},{"label":"strbuf","kind":17},{"label":"strconv","kind":17},{"label":"strings/","kind":19},{"label":"term","kind":17}]}
+{"jsonrpc":"2.0","id":4,"result":[{"label":"strbuf","kind":17},{"label":"strconv","kind":17},{"label":"strings/","kind":19}]}
+{"jsonrpc":"2.0","id":5,"result":[{"label":"term","kind":17}]}
+{"jsonrpc":"2.0","id":6,"result":[{"label":"words","kind":17}]}
+{"jsonrpc":"2.0","id":7,"result":[{"label":"matrix","kind":17},{"label":"solid/","kind":19},{"label":"vector","kind":17}]}
+{"jsonrpc":"2.0","id":8,"result":[{"label":"cube","kind":17}]}
+{"jsonrpc":"2.0","id":9,"result":[{"label":"geo/","kind":19}]}
+{"jsonrpc":"2.0","id":10,"result":[{"label":"parts/","kind":19},{"label":"port.linux","kind":17},{"label":"ring","kind":17},{"label":"tree","kind":17}]}
+{"jsonrpc":"2.0","id":11,"result":[{"label":"ring","kind":17}]}
+{"jsonrpc":"2.0","id":12,"result":[{"label":"wheel","kind":17}]}
+{"jsonrpc":"2.0","id":13,"result":[{"label":"main","kind":17},{"label":"mathx","kind":17}]}
+{"jsonrpc":"2.0","id":14,"result":[{"label":"strbuf","kind":17},{"label":"strconv","kind":17},{"label":"strings/","kind":19}]}
+{"jsonrpc":"2.0","id":15,"result":[]}
+{"jsonrpc":"2.0","id":16,"result":[{"label":"mathx","kind":17}]}
+{"jsonrpc":"2.0","id":17,"result":null}
+exit 0

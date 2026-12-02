@@ -1,0 +1,21 @@
+import "std/io";
+
+fn main() -> int32 {
+  var a: string = "  two  spaces ,  and ( parens )  ";
+  var b: string = "a=b;c:d ,e";
+  var c: char = ' ';
+  var d: char = '\'';
+  var e: char = '"';
+  var f: string = "tab\there \" quoted  ";
+  var g: string = "//not a comment";
+  var h: string = "/* nor this */  ";
+  var i: string = "brace {{ here  and  there";
+  if (c == d || e == '"') { return 1; }
+  println(a);
+  println(b);
+  println(f);
+  println(g);
+  println(h);
+  println(i);
+  return 0;
+}

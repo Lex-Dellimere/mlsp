@@ -1,0 +1,17 @@
+fn main() -> int32 {
+  var a: int32 = 1;
+  var total: int32 = a +
+      2 +
+      3 +
+      4 +
+        5;
+  var ok: bool = total > 3 &&
+    total < 20 ||
+      a == 0;
+  var sh: int32 = total <<
+    1;
+  var base: int32 =
+    40;
+  if (ok) { return sh + base; }
+  return total;
+}

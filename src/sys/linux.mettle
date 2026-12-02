@@ -1,0 +1,449 @@
+// the platform layer: clocks, pipes, child processes, files and folders
+import "std/mem";
+import "std/fs";
+import "std/file";
+import "std/process";
+import "std/linux_sys";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+
+extern fn c_read(fd: int32, buf: rawptr, n: uint64) -> int64 = "read";
+extern fn c_write(fd: int32, buf: rawptr, n: uint64) -> int64 = "write";
+extern fn c_getenv(name: cstring) -> cstring = "getenv";
+extern fn c_clock_gettime(id: int32, ts: rawptr) -> int32 = "clock_gettime";
+extern fn c_strlen(s: cstring) -> int64 = "strlen";
+extern fn c_access(path: cstring, mode: int32) -> int32 = "access";
+extern fn c_chmod(path: cstring, mode: uint32) -> int32 = "chmod";
+
+export const POLL_IN = 1;
+export const POLL_HUP = 16;
+export const POLL_ERR = 8;
+
+export fn sys_now_ms() -> int64 {
+  var ts: int64[2];
+  c_clock_gettime(1, &ts[0]);
+  return ts[0] * 1000 + ts[1] / 1000000;
+}
+
+export fn sys_now_us() -> int64 {
+  var ts: int64[2];
+  c_clock_gettime(1, &ts[0]);
+  return ts[0] * 1000000 + ts[1] / 1000;
+}
+
+export fn sys_pid() -> int64 {
+  return syscall(LINUX_SYS_GETPID);
+}
+
+// fds holds pairs of (fd, events) and revents land in the high half of each
+export fn sys_poll(fds: int32*, n: int64, timeout_ms: int64) -> int64 {
+  var t: int64 = timeout_ms;
+  if (t > 2000000000) {
+    t = 2000000000;
+  }
+  var i: int64 = 0;
+  while (i < n) {
+    fds[i * 2 + 1] = fds[i * 2 + 1] & 65535;
+    i = i + 1;
+  }
+  var ts: int64[2];
+  var tsp: int64* = &ts[0];
+  if (t < 0) {
+    tsp = (int64*)0;
+  } else {
+    ts[0] = t / 1000;
+    ts[1] = (t % 1000) * 1000000;
+  }
+  var r: int64 = syscall(LINUX_SYS_PPOLL, fds, n, tsp, 0, 8);
+  return r;
+}
+
+export fn sys_revents(fds: int32*, i: int64) -> int32 {
+  return (fds[i * 2 + 1] >> 16) & 65535;
+}
+
+export fn sys_read(fd: int64, buf: uint8*, n: int64) -> int64 {
+  var r: int64 = c_read((int32)fd, buf, (uint64)n);
+  while (r < 0 && sys_errno_retry()) {
+    r = c_read((int32)fd, buf, (uint64)n);
+  }
+  return r;
+}
+
+fn sys_errno_retry() -> bool {
+  return false;
+}
+
+export fn sys_write_all(fd: int64, p: uint8*, n: int64) -> bool {
+  var off: int64 = 0;
+  while (off < n) {
+    var w: int64 = c_write((int32)fd, &p[off], (uint64)(n - off));
+    if (w <= 0) {
+      return false;
+    }
+    off = off + w;
+  }
+  return true;
+}
+
+export fn sys_stdin() -> int64 {
+  return 0;
+}
+
+export fn sys_stdout() -> int64 {
+  return 1;
+}
+
+export fn sys_is_windows() -> bool {
+  return false;
+}
+
+export fn sys_null_device() -> string {
+  return "/dev/null";
+}
+
+export fn sys_exe_name(base: string) -> string {
+  return s_dup(base);
+}
+
+export fn sys_path_list_sep() -> int32 {
+  return 58;
+}
+
+// a malloc copy of p in the form paths take inside mlsp
+export fn sys_norm_path(p: string) -> string {
+  return s_dup(p);
+}
+
+export fn sys_path_eq(a: string, b: string) -> bool {
+  return s_eq(a, b);
+}
+
+export fn sys_is_abs(p: string) -> bool {
+  return slen(p) > 0 && s_at(p, 0) == 47;
+}
+
+export fn sys_log(s: string) {
+  sys_write_all(2, s.chars, (int64)s.length);
+  sys_write_all(2, "\n".chars, 1);
+}
+
+export fn sys_getenv(name: string) -> string {
+  var c: cstring = s_cstr(name);
+  var v: cstring = c_getenv(c);
+  free(c);
+  if (v == 0) {
+    return s_dup("");
+  }
+  return s_dup(sv((uint8*)v, c_strlen(v)));
+}
+
+export fn sys_read_file(path: string) -> Buf* {
+  if (fs_is_dir(path)) {
+    return 0;
+  }
+  var fd: int64 = file_open(path, FILE_READ);
+  if (fd < 0) {
+    return 0;
+  }
+  var size: int64 = file_size(fd);
+  if (size < 0) {
+    file_close(fd);
+    return 0;
+  }
+  var b: Buf* = buf_new(size + 1);
+  var off: int64 = 0;
+  while (off < size) {
+    var r: int64 = file_read_at(fd, &b->data[off], size - off, off);
+    if (r < 0) {
+      buf_free(b);
+      file_close(fd);
+      return 0;
+    }
+    if (r == 0) {
+      break;
+    }
+    off = off + r;
+  }
+  b->len = off;
+  file_close(fd);
+  return b;
+}
+
+export fn sys_write_file(path: string, text: string) -> bool {
+  var fd: int64 = file_open(path, FILE_WRITE | FILE_CREATE | FILE_TRUNCATE);
+  if (fd < 0) {
+    return false;
+  }
+  var n: int64 = (int64)text.length;
+  var off: int64 = 0;
+  var ok: bool = true;
+  while (off < n) {
+    var w: int64 = file_write_at(fd, &text.chars[off], n - off, off);
+    if (w <= 0) {
+      ok = false;
+      break;
+    }
+    off = off + w;
+  }
+  file_close(fd);
+  return ok;
+}
+
+export fn sys_remove(path: string) {
+  file_remove(path);
+}
+
+export fn sys_rename(from: string, to: string) -> bool {
+  return file_rename(from, to) == 0;
+}
+
+export fn sys_is_file(path: string) -> bool {
+  return fs_is_file(path);
+}
+
+export fn sys_is_dir(path: string) -> bool {
+  return fs_is_dir(path);
+}
+
+export fn sys_is_link(path: string) -> bool {
+  var st: FsStat;
+  return fs_lstat(path, &st) == 0 && st.kind == FS_SYMLINK;
+}
+
+export fn sys_mtime(path: string) -> int64 {
+  var st: FsStat;
+  if (fs_stat(path, &st) != 0) {
+    return -1;
+  }
+  return st.mtime_ns ^ st.size;
+}
+
+export fn sys_is_executable(path: string) -> bool {
+  var c: cstring = s_cstr(path);
+  var r: int32 = c_access(c, 1);
+  free(c);
+  return r == 0 && fs_is_file(path);
+}
+
+export fn sys_dir_writable(path: string) -> bool {
+  var c: cstring = s_cstr(path);
+  var r: int32 = c_access(c, 2);
+  free(c);
+  return r == 0;
+}
+
+export fn sys_is_readonly(path: string) -> bool {
+  var st: FsStat;
+  return fs_stat(path, &st) == 0 && (st.mode & 128) == 0;
+}
+
+export fn sys_keep_mode(from: string, to: string) -> bool {
+  var st: FsStat;
+  if (fs_stat(from, &st) != 0) {
+    return false;
+  }
+  var c: cstring = s_cstr(to);
+  var r: int32 = c_chmod(c, (uint32)st.mode);
+  free(c);
+  return r == 0;
+}
+
+export fn sys_realpath(path: string) -> string {
+  var buf: uint8[4096];
+  var n: int64 = fs_realpath(path, &buf[0], 4096);
+  if (n <= 0) {
+    return s_dup("");
+  }
+  return s_dup(sv(&buf[0], n));
+}
+
+export fn sys_cwd() -> string {
+  var buf: uint8[4096];
+  var n: int64 = fs_getcwd(&buf[0], 4096);
+  if (n <= 0) {
+    return s_dup(".");
+  }
+  return s_dup(sv(&buf[0], n));
+}
+
+export fn sys_temp_dir() -> string {
+  var buf: uint8[4096];
+  var n: int64 = fs_temp_dir(&buf[0], 4096);
+  if (n <= 0) {
+    return s_dup("/tmp");
+  }
+  return s_dup(sv(&buf[0], n));
+}
+
+export fn sys_mkdir(path: string) {
+  fs_mkdir_all(path, 448);
+}
+
+export const ENT_FILE = 1;
+export const ENT_DIR = 2;
+
+// fills names with malloc copies and kinds with ENT_FILE or ENT_DIR
+export fn sys_list_dir(path: string, names: Vec*, kinds: Vec*) -> bool {
+  var d: FsDir;
+  if (fs_dir_open(path, &d) != 0) {
+    return false;
+  }
+  var e: FsDirEntry;
+  while (fs_dir_next(&d, &e) == 1) {
+    var kind: int64 = 0;
+    if (e.kind == FS_FILE) {
+      kind = ENT_FILE;
+    } else if (e.kind == FS_DIR) {
+      kind = ENT_DIR;
+    } else if (e.kind == FS_SYMLINK) {
+      var full: string = s_cat3(path, "/", e.name);
+      if (fs_is_dir(full)) {
+        kind = ENT_DIR;
+      } else if (fs_is_file(full)) {
+        kind = ENT_FILE;
+      }
+      s_free(full);
+    }
+    if (kind != 0) {
+      var nm: string* = (string*)malloc(16);
+      *nm = s_dup(e.name);
+      vec_push(names, nm);
+      vec_push(kinds, (rawptr)kind);
+    }
+  }
+  fs_dir_close(&d);
+  return true;
+}
+
+export struct Child {
+  out_fd: int64;
+  err_fd: int64;
+  out: Buf*;
+  err: Buf*;
+  running: bool;
+  code: int32;
+  proc: Proc;
+}
+
+// argv entries are views that must stay alive until the call returns
+export fn sys_spawn(argv: Vec*, cwd: string) -> Child* {
+  var n: int64 = argv->len;
+  var args: string* = (string*)malloc(n * 16);
+  var i: int64 = 0;
+  while (i < n) {
+    args[i] = *(string*)vec_get(argv, i);
+    i = i + 1;
+  }
+  var view: string[] = { data: args, length: n };
+  var o: ProcOptions;
+  proc_options_init(&o, view);
+  o.cwd = cwd;
+  o.stdin = PROC_NULL;
+  o.stdout = PROC_PIPE;
+  o.stderr = PROC_PIPE;
+  var c: Child* = new Child;
+  var r: int64 = proc_spawn(&o, &c->proc);
+  free(args);
+  if (r != 0) {
+    free(c);
+    return 0;
+  }
+  c->out_fd = c->proc.stdout_fd;
+  c->err_fd = c->proc.stderr_fd;
+  c->proc.stdout_fd = -1;
+  c->proc.stderr_fd = -1;
+  c->out = buf_new(4096);
+  c->err = buf_new(4096);
+  c->running = true;
+  return c;
+}
+
+fn close_slot(fd_slot: int64*) {
+  if (*fd_slot >= 0) {
+    syscall(LINUX_SYS_CLOSE, *fd_slot);
+  }
+  *fd_slot = -1;
+}
+
+// one read from a child pipe, false once the pipe is closed
+export fn sys_child_pump(fd_slot: int64*, into: Buf*) -> bool {
+  if (*fd_slot < 0) {
+    return false;
+  }
+  var tmp: uint8[16384];
+  var r: int64 = proc_read(*fd_slot, &tmp[0], 16384);
+  if (r > 0) {
+    buf_bytes(into, &tmp[0], r);
+    return true;
+  }
+  if (r == -11) {
+    return true;
+  }
+  close_slot(fd_slot);
+  return false;
+}
+
+export fn sys_child_finish(c: Child*) {
+  var st: ProcStatus;
+  proc_wait(&c->proc, &st);
+  c->code = st.code;
+  if (st.signaled != 0) {
+    c->code = -1;
+  }
+  c->running = false;
+}
+
+export fn sys_child_kill(c: Child*) {
+  proc_send(&c->proc, PROC_SIGKILL);
+  close_slot(&c->out_fd);
+  close_slot(&c->err_fd);
+  sys_child_finish(c);
+}
+
+export fn sys_child_free(c: Child*) {
+  close_slot(&c->out_fd);
+  close_slot(&c->err_fd);
+  proc_close(&c->proc);
+  buf_free(c->out);
+  buf_free(c->err);
+  free(c);
+}
+
+// runs a program to the end and returns its stdout and stderr together
+export fn sys_run_capture(argv: Vec*, timeout_ms: int64) -> Buf* {
+  var c: Child* = sys_spawn(argv, "");
+  if (c == 0) {
+    return 0;
+  }
+  var deadline: int64 = sys_now_ms() + timeout_ms;
+  var fds: int32[4];
+  while (c->out_fd >= 0 || c->err_fd >= 0) {
+    var left: int64 = deadline - sys_now_ms();
+    if (left <= 0) {
+      sys_child_kill(c);
+      sys_child_free(c);
+      return 0;
+    }
+    fds[0] = (int32)c->out_fd;
+    fds[1] = POLL_IN;
+    fds[2] = (int32)c->err_fd;
+    fds[3] = POLL_IN;
+    sys_poll(&fds[0], 2, left);
+    if (sys_revents(&fds[0], 0) != 0) {
+      sys_child_pump(&c->out_fd, c->out);
+    }
+    if (sys_revents(&fds[0], 1) != 0) {
+      sys_child_pump(&c->err_fd, c->out);
+    }
+  }
+  sys_child_finish(c);
+  var r: Buf* = buf_new(c->out->len + 1);
+  buf_bytes(r, c->out->data, c->out->len);
+  sys_child_free(c);
+  return r;
+}
+
+export fn sys_rmdir_all(path: string) {
+  fs_remove_all(path);
+}

@@ -1,0 +1,17 @@
+import "std/io";
+
+struct Point {
+  x: int32;
+  y: int32;
+}
+
+// adds the two coordinates
+fn sum(p: Point*) -> int32 {
+  return p->x + p->y;
+}
+
+fn main() -> int32 {
+  var p: Point = { x: 1, y: 2 };
+  println("sum {sum(&p)}");
+  return 0;
+}

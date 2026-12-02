@@ -1,0 +1,58 @@
+// rectangles and what the report says about them
+export const SCALE: int32 = 3;
+
+export struct Rect {
+  width: int32;
+  height: int32;
+  tag: int32;
+}
+
+export enum Kind {
+  Wide(int32),
+  Tall(int32),
+  Flat
+}
+
+export fn area(r: Rect) -> int32 {
+  var total: int32 = r.width * r.height;
+  if (r.width > 0) {
+    var total: int32 = SCALE;
+    return total * r.height;
+  }
+  return total;
+}
+
+export fn perimeter(r: Rect) -> int32 {
+  var total: int32 = 2 * (r.width + r.height);
+  return total + r.tag;
+}
+
+export fn Rect_grow(r: Rect, by: int32) -> Rect {
+  var out: Rect = { width: r.width + by, height: r.height + by };
+  return out;
+}
+
+export fn Rect_reset__ptr(r: Rect*) {
+  r->width = 0;
+  r->height = 0;
+  r->tag = 0;
+}
+
+export fn kind_of(r: Rect) -> Kind {
+  if (r.width > r.height) {
+    return Kind.Wide(r.width);
+  }
+  if (r.width < r.height) {
+    return Kind.Tall(r.height);
+  }
+  return Kind.Flat;
+}
+
+export struct Pair {
+  left: int32;
+  right: int32;
+
+  method sum() -> int32 {
+    return this.left + this.right;
+  }
+}

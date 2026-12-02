@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"foldingRangeProvider":true,"definitionProvider":true,"hoverProvider":true,"documentHighlightProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"completionProvider":{"triggerCharacters":[".",">"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"codeActionProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true},"serverInfo":{"name":"mlsp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$FIX/hints/utf16.mettle","diagnostics":[]}}
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$FIX/hints/utf16.mettle","diagnostics":[]}}
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$FIX/hints/utf16.mettle","diagnostics":[]}}
+{"jsonrpc":"2.0","id":2,"result":[{"position":{"line":14,"character":47},"label":"drop g","paddingLeft":true,"tooltip":"`g` owns a resource, so it is dropped when its scope ends, unless it has moved"},{"position":{"line":15,"character":11},"label":"drop g","paddingLeft":true,"tooltip":"`g` is dropped here, by the drop the compiler inserted"}]}
+{"jsonrpc":"2.0","id":3,"result":null}
+exit 0

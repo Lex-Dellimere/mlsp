@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/format","capabilities":{"general":{"positionEncodings":["utf-8","utf-16"]}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\n\nstruct Point {\n  x: int32;\n  y: int32;\n}\n\n// adds the two coordinates\nfn sum(p: Point*) -> int32 {\n  return p->x + p->y;\n}\n\nfn main() -> int32 {\n  var p: Point = { x: 1, y: 2 };\n  println(\"sum {sum(&p)}\");\n  return 0;\n}\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle","version":2},"contentChanges":[{"range":{"start":{"line":8,"character":0},"end":{"line":8,"character":28}},"text":"fn   sum( p:Point* )->int32{"},{"range":{"start":{"line":9,"character":0},"end":{"line":9,"character":2}},"text":"\n\n        "},{"range":{"start":{"line":14,"character":0},"end":{"line":14,"character":0}},"text":"\n"}]}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle"},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle","version":3},"contentChanges":[{"range":{"start":{"line":8,"character":0},"end":{"line":14,"character":0}},"text":"fn sum(p: Point*) -> int32 {\n  return p->x + p->y;\n}\n"}]}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle"},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rangeFormatting","params":{"textDocument":{"uri":"file://$FIX/format/clean.mettle"},"range":{"start":{"line":0,"character":0},"end":{"line":17,"character":0}},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

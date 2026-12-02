@@ -1,0 +1,38 @@
+// mlsp: a language server for mettle
+import "mlsp/base/text";
+import "mlsp/sys/sys";
+import "mlsp/lsp/server";
+
+fn arg(argv: cstring*, i: int32) -> string {
+  var c: cstring = argv[i];
+  var n: int64 = 0;
+  var p: uint8* = (uint8*)c;
+  while (p[n] != (uint8)0) {
+    n = n + 1;
+  }
+  return sv(p, n);
+}
+
+fn say(s: string) {
+  sys_write_all(1, s.chars, slen(s));
+}
+
+fn main(argc: int32, argv: cstring*) -> int32 {
+  var i: int32 = 1;
+  while (i < argc) {
+    var a: string = arg(argv, i);
+    if (s_eq(a, "--version")) {
+      say("mlsp ");
+      say(VERSION);
+      say("\n");
+      return 0;
+    }
+    if (s_eq(a, "--help") || s_eq(a, "-h")) {
+      say("usage: mlsp [--stdio]\n");
+      say("a language server for mettle, spoken over stdin and stdout\n");
+      return 0;
+    }
+    i = i + 1;
+  }
+  return server_run();
+}

@@ -1,0 +1,13 @@
+fn add(a: int32 , b: int32) -> int32 {
+  return a + b ;
+}
+
+fn main() -> int32 {
+  var x: int32 = add(1 , 2) ;
+  var t: int32 = 0;
+  for (var i: int32 = 0 ; i < 3 ; i += 1) {
+    t = t + i ;
+  }
+  if (x == t) { x = 1 ; t = 2 ; }
+  return x + t ;
+}

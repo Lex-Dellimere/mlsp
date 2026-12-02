@@ -1,0 +1,97 @@
+// language feature requests by method name
+import "mlsp/base/text";
+import "mlsp/json/json";
+import "mlsp/feature/symbols";
+import "mlsp/feature/nav";
+import "mlsp/feature/refs";
+import "mlsp/feature/complete";
+import "mlsp/feature/hints";
+import "mlsp/feature/format";
+
+fn doc_request(name: string, params: JNode*, out: Buf*) -> bool {
+  if (s_eq(name, "documentSymbol")) {
+    return feat_document_symbol(params, out);
+  }
+  if (s_eq(name, "foldingRange")) {
+    return feat_folding_range(params, out);
+  }
+  if (s_eq(name, "definition")) {
+    return feat_definition(params, out);
+  }
+  if (s_eq(name, "hover")) {
+    return feat_hover(params, out);
+  }
+  if (s_eq(name, "documentHighlight")) {
+    return feat_document_highlight(params, out);
+  }
+  if (s_eq(name, "references")) {
+    return feat_references(params, out);
+  }
+  if (s_eq(name, "prepareRename")) {
+    return feat_prepare_rename(params, out);
+  }
+  if (s_eq(name, "rename")) {
+    return feat_rename(params, out);
+  }
+  if (s_eq(name, "completion")) {
+    return feat_completion(params, out);
+  }
+  if (s_eq(name, "signatureHelp")) {
+    return feat_signature_help(params, out);
+  }
+  if (s_eq(name, "inlayHint")) {
+    return feat_inlay_hint(params, out);
+  }
+  if (s_eq(name, "codeAction")) {
+    return feat_code_action(params, out);
+  }
+  if (s_eq(name, "formatting")) {
+    return feat_formatting(params, out);
+  }
+  if (s_eq(name, "rangeFormatting")) {
+    return feat_range_formatting(params, out);
+  }
+  return false;
+}
+
+fn trigger_list(w: JW*, key: string, a: string, b: string) {
+  jw_key(w, key);
+  jw_obj(w);
+  jw_key(w, "triggerCharacters");
+  jw_arr(w);
+  jw_str(w, a);
+  jw_str(w, b);
+  jw_end_arr(w);
+  jw_end_obj(w);
+}
+
+// written inside the capabilities object of the initialize answer
+export fn feature_capabilities(w: JW*) {
+  jw_kbool(w, "documentSymbolProvider", true);
+  jw_kbool(w, "workspaceSymbolProvider", true);
+  jw_kbool(w, "foldingRangeProvider", true);
+  jw_kbool(w, "definitionProvider", true);
+  jw_kbool(w, "hoverProvider", true);
+  jw_kbool(w, "documentHighlightProvider", true);
+  jw_kbool(w, "referencesProvider", true);
+  jw_key(w, "renameProvider");
+  jw_obj(w);
+  jw_kbool(w, "prepareProvider", true);
+  jw_end_obj(w);
+  trigger_list(w, "completionProvider", ".", ">");
+  trigger_list(w, "signatureHelpProvider", "(", ",");
+  jw_kbool(w, "inlayHintProvider", true);
+  jw_kbool(w, "codeActionProvider", true);
+  jw_kbool(w, "documentFormattingProvider", true);
+  jw_kbool(w, "documentRangeFormattingProvider", true);
+}
+
+export fn feature_request(meth: string, params: JNode*, out: Buf*) -> bool {
+  if (s_starts(meth, "textDocument/")) {
+    return doc_request(s_from(meth, 13), params, out);
+  }
+  if (s_eq(meth, "workspace/symbol")) {
+    return feat_workspace_symbol(params, out);
+  }
+  return false;
+}

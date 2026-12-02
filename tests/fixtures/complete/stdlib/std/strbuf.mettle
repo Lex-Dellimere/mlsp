@@ -1,0 +1,3 @@
+export struct StrBuf {
+  used: int64;
+}

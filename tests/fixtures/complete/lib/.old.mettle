@@ -1,0 +1,3 @@
+export fn old() -> int32 {
+  return 0;
+}

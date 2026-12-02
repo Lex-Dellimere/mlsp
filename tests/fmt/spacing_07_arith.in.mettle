@@ -1,0 +1,24 @@
+fn mx(a: int32, b: int32) -> int32 {
+  if (a > b) { return a; }
+  return b;
+}
+
+fn main() -> int32 {
+  var xs: int32[3] = [1, 2, 3];
+  var a: int32 = 4;
+  var p: int32* = &a;
+  var b: int32 = a+2;
+  var c: int32 = a -1;
+  var d: int32 = a- 1;
+  var e: int32 = - a;
+  var f: int32 = a* -b;
+  var g: int32 = a *- b;
+  var h: int32 = *p+ *p;
+  var i: int32 = xs[0]*xs[1] -xs[2];
+  var j: int32 = mx(-a,-b);
+  var k: int32 = (int32)'a'+1;
+  var l: int32 = xs[a-3];
+  var m: int32 = a&b;
+  var n: int32 = a - -b;
+  return b + c + d + e + f + g + h + i + j + k + l + m + n;
+}

@@ -1,0 +1,4 @@
+# >>> mbuild: generated, edits inside this block are overwritten
+mlsp=./src
+mbuild=./.mbuild/api/mbuild
+# <<< mbuild

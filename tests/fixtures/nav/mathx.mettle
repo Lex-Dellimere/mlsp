@@ -1,0 +1,7 @@
+// helpers reached through an alias
+export const BASE: int32 = 10;
+
+// doubles a number
+export fn twice(n: int32) -> int32 {
+  return n * 2;
+}

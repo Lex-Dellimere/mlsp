@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/symbols","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/symbols/broken.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\nimport \"std/mem\";\n\n// the closing brace of this function is missing\nfn open_ended(n: int32) -> int32 {\n  if (n > 0) {\n    return n;\n\nfn readable() -> int32 {\n  return 1;\n}\n\nstruct Pair {\n  a: int32;\n  b: int32;\n}\n\nfn cut_off(x: int32,\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$FIX/symbols/broken.mettle"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"file://$FIX/symbols/broken.mettle"}}}
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

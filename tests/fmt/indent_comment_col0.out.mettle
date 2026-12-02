@@ -1,0 +1,11 @@
+fn f(n: int32) -> int32 {
+  var r: int32 = n;
+// r = r + 1;
+  // moves with the code
+//@marker
+  if (r > 0) {
+// kept at the margin
+    r = 0;
+  }
+  return r;
+}

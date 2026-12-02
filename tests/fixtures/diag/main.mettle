@@ -1,0 +1,18 @@
+import "std/io";
+import "helper";
+
+struct Handle {
+  fd: int64;
+
+  method drop() { }
+}
+
+fn take(h: Handle) { }
+
+fn main() -> int32 {
+  var h: Handle = { fd: 1 };
+  take(h);
+  take(h);
+  var s: string = "héllo 😀"; var q: int32 = nothing;
+  return helper(2);
+}

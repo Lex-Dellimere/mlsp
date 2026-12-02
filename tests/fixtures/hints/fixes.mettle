@@ -1,0 +1,58 @@
+import "std/io";
+
+struct Handle {
+  fd: int64;
+
+  method drop() { }
+}
+
+struct Maker {
+  base: int64;
+
+  method build(n: int64) -> Handle {
+    var h: Handle = { fd: n + this.base };
+    return h;
+  }
+}
+
+fn make(n: int64) -> Handle {
+  var h: Handle = { fd: n };
+  return h;
+}
+
+@explicit fn lacks_scope() {
+  var a: Handle = make(1);
+}
+
+@explicit fn lacks_param(h: Handle) {
+  println("param");
+}
+
+@explicit fn lacks_assign() {
+  var b: Handle = make(2);
+  defer drop(b);
+  b = make(3);
+}
+
+@explicit fn lacks_discard() {
+  make(4);
+}
+
+@explicit fn lacks_method_discard(m: Maker*) {
+  m->build(5);
+}
+
+@explicit fn lacks_temporary() -> int64 {
+  return make(6).fd;
+}
+
+fn main() -> int32 {
+  var m: Maker = { base: 1 };
+  lacks_scope();
+  lacks_param(make(0));
+  lacks_assign();
+  lacks_discard();
+  lacks_method_discard(&m);
+  lacks_temporary();
+  return 0;
+}

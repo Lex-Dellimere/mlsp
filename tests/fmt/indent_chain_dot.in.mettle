@@ -1,0 +1,22 @@
+struct Inner {
+  v: int32;
+}
+
+struct Outer {
+  inner: Inner;
+  n: int32;
+}
+
+fn main() -> int32 {
+    var o: Outer;
+    o.inner.v = 3;
+    o.n = 4;
+    var a: int32 = o
+        .inner
+      .v;
+    var b: int32 = o
+.n;
+    var c: int32 = o.
+        n;
+    return a + b + c;
+}

@@ -1,0 +1,35 @@
+import "std/io";
+
+
+
+fn helper() -> int32 {
+
+  var a: int32 = 1;
+
+
+  var b: int32 = 2;
+
+  // sum
+
+  return a + b;
+
+}
+
+fn empty() {
+
+
+}
+
+fn tail() {
+  println("x");
+  // last
+
+}
+
+
+fn main() -> int32 {
+  tail();
+  empty();
+
+  return helper();
+}

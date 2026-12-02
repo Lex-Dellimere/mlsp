@@ -1,0 +1,164 @@
+// what the indexer records about one file
+import "std/mem";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/base/lines";
+import "mlsp/index/lex";
+
+export const K_FN = 1;
+export const K_EXTERN_FN = 2;
+export const K_STRUCT = 3;
+export const K_FIELD = 4;
+export const K_METHOD = 5;
+export const K_ENUM = 6;
+export const K_VARIANT = 7;
+export const K_TRAIT = 8;
+export const K_IMPL = 9;
+export const K_CONST = 10;
+export const K_VAR = 11;
+export const K_TYPE = 12;
+export const K_REWRITE = 13;
+export const K_KERNEL = 14;
+export const K_THEOREM = 15;
+export const K_EFFECT = 16;
+export const K_EXTERN_VAR = 17;
+export const K_PARAM = 18;
+export const K_LOCAL = 19;
+
+// every string here is a view into FileIndex.text, never freed on its own
+export struct Decl {
+  kind: int32;
+  exported: bool;
+  is_ptr_method: bool;
+  name: string;
+  sig: string;
+  type_text: string;
+  owner: string;
+  mname: string;
+  start: int64;
+  end: int64;
+  name_start: int64;
+  name_end: int64;
+  doc_start: int64;
+  doc_end: int64;
+  init_t0: int64;
+  init_t1: int64;
+  body_start: int64;
+  body_end: int64;
+  vis_start: int64;
+  vis_end: int64;
+  parent: Decl*;
+  kids: Vec*;
+  params: Vec*;
+  locals: Vec*;
+  generics: Vec*;
+  file: FileIndex*;
+}
+
+export struct Import {
+  path: string;
+  alias: string;
+  guard: string;
+  str_start: int64;
+  str_end: int64;
+  names: Vec*;
+  resolved: string;
+}
+
+export struct FileIndex {
+  path: string;
+  text: string;
+  toks: Toks*;
+  lines: Lines;
+  gen: int64;
+  has_exports: bool;
+  decls: Vec*;
+  fns: Vec*;
+  imports: Vec*;
+  names: Map*;
+  all: Vec*;
+}
+
+export fn fi_new(path: string, text: string, gen: int64) -> FileIndex* {
+  var fi: FileIndex* = new FileIndex;
+  fi->path = s_dup(path);
+  fi->text = s_dup(text);
+  fi->toks = lex(fi->text);
+  lines_build(&fi->lines, fi->text);
+  fi->gen = gen;
+  fi->decls = vec_new();
+  fi->fns = vec_new();
+  fi->imports = vec_new();
+  fi->names = map_new(64);
+  fi->all = vec_new();
+  return fi;
+}
+
+export fn decl_new(fi: FileIndex*, kind: int32) -> Decl* {
+  var d: Decl* = new Decl;
+  d->kind = kind;
+  d->file = fi;
+  d->name = sv(fi->text.chars, 0);
+  d->sig = d->name;
+  d->type_text = d->name;
+  d->owner = d->name;
+  d->mname = d->name;
+  d->init_t0 = -1;
+  d->init_t1 = -1;
+  d->body_start = -1;
+  d->body_end = -1;
+  vec_push(fi->all, (rawptr)d);
+  return d;
+}
+
+export fn import_new(fi: FileIndex*) -> Import* {
+  var im: Import* = new Import;
+  im->path = sv(fi->text.chars, 0);
+  im->alias = im->path;
+  im->guard = im->path;
+  im->resolved = s_dup("");
+  im->names = vec_new();
+  vec_push(fi->imports, (rawptr)im);
+  return im;
+}
+
+fn decl_free(d: Decl*) {
+  vec_free(d->kids);
+  vec_free(d->params);
+  vec_free(d->locals);
+  vec_free(d->generics);
+  free(d);
+}
+
+export fn fi_free(fi: FileIndex*) {
+  if (fi == 0) {
+    return;
+  }
+  var i: int64 = 0;
+  while (i < fi->all->len) {
+    decl_free((Decl*)vec_get(fi->all, i));
+    i = i + 1;
+  }
+  i = 0;
+  while (i < fi->imports->len) {
+    var im: Import* = (Import*)vec_get(fi->imports, i);
+    vec_free(im->names);
+    s_free(im->resolved);
+    free(im);
+    i = i + 1;
+  }
+  vec_free(fi->all);
+  vec_free(fi->imports);
+  vec_free(fi->decls);
+  vec_free(fi->fns);
+  map_free(fi->names);
+  toks_free(fi->toks);
+  lines_free(&fi->lines);
+  s_free(fi->path);
+  s_free(fi->text);
+  free(fi);
+}
+
+export fn decl_text(d: Decl*, a: int64, b: int64) -> string {
+  return s_sub(d->file->text, a, b);
+}

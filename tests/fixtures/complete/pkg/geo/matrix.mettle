@@ -1,0 +1,10 @@
+export struct Mat2 {
+  a: float64;
+  b: float64;
+  c: float64;
+  d: float64;
+}
+
+export fn Mat2_det(m: Mat2) -> float64 {
+  return m.a * m.d - m.b * m.c;
+}

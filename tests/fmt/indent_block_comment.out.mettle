@@ -1,0 +1,11 @@
+fn main() -> int32 {
+  /* first line
+         second line
+            third line */
+  var a: int32 = 1;
+  /* one liner */
+  /*
+   * starred
+   */
+  return a;
+}

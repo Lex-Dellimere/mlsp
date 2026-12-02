@@ -1,0 +1,110 @@
+// the state of one resolve request and the records the evaluator returns
+import "std/mem";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/index/model";
+import "mlsp/index/store";
+
+// a hop through a declaration costs 5 of RS_DEPTH_LIMIT, so 16 hops end it
+export const RS_NONE = 0;
+export const RS_VALUE = 1;
+export const RS_TYPE = 2;
+export const RS_MODULE = 3;
+export const RS_FUNCTION = 4;
+export const RS_DEPTH_LIMIT = 80;
+export const RS_HOP_COST = 4;
+
+export struct RsResult {
+  kind: int32;
+  takes_receiver: bool;
+  text: string;
+  explicit_generics: string;
+  receiver_text: string;
+  scope_file: FileIndex*;
+  decl: Decl*;
+}
+
+var rs_root_file: FileIndex* = 0;
+var rs_program_cache: Vec* = 0;
+var rs_nesting: int64 = 0;
+var rs_arena: Vec* = 0;
+export var rs_seen_from: int64 = 0;
+export var rs_depth_used: int64 = 0;
+
+export fn rs_begin_request(fi: FileIndex*, offset: int64) {
+  if (rs_nesting == 0) {
+    rs_root_file = fi;
+    rs_program_cache = 0;
+    rs_depth_used = 0;
+  }
+  rs_seen_from = offset;
+  rs_nesting = rs_nesting + 1;
+}
+
+export fn rs_end_request() {
+  rs_nesting = rs_nesting - 1;
+  if (rs_nesting > 0 || rs_arena == 0) {
+    return;
+  }
+  var i: int64 = 0;
+  while (i < rs_arena->len) {
+    free(vec_get(rs_arena, i));
+    i = i + 1;
+  }
+  vec_clear(rs_arena);
+}
+
+export fn rs_arena_copy(buf: Buf*) -> string {
+  if (rs_arena == 0) {
+    rs_arena = vec_new();
+  }
+  var copy: uint8* = (uint8*)malloc(buf->len + 1);
+  if (buf->len > 0) {
+    memcpy(copy, buf->data, buf->len);
+  }
+  copy[buf->len] = (uint8)0;
+  vec_push(rs_arena, (rawptr)copy);
+  return sv(copy, buf->len);
+}
+
+export fn rs_arena_concat(first: string, second: string) -> string {
+  var buf: Buf* = buf_new(slen(first) + slen(second) + 8);
+  defer buf_free(buf);
+  buf_str(buf, first);
+  buf_str(buf, second);
+  return rs_arena_copy(buf);
+}
+
+export fn rs_program_files() -> Vec* {
+  if (rs_program_cache == 0) {
+    rs_program_cache = idx_program(rs_root_file);
+  }
+  return rs_program_cache;
+}
+
+export fn rs_clear_result(result: RsResult*) {
+  result->kind = RS_NONE;
+  result->takes_receiver = false;
+  result->text = "";
+  result->explicit_generics = "";
+  result->receiver_text = "";
+  result->scope_file = 0;
+  result->decl = 0;
+}
+
+export fn rs_set_value(result: RsResult*, text: string,
+                       scope_file: FileIndex*) {
+  rs_clear_result(result);
+  result->kind = RS_VALUE;
+  result->text = text;
+  result->scope_file = scope_file;
+  if (scope_file == 0) {
+    result->scope_file = rs_root_file;
+  }
+}
+
+export fn rs_set_function(result: RsResult*, decl: Decl*) {
+  rs_clear_result(result);
+  result->kind = RS_FUNCTION;
+  result->decl = decl;
+}

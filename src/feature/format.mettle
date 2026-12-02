@@ -1,0 +1,138 @@
+// formatting requests, answered by the mfmt library
+import "mlsp/base/text";
+import "mlsp/base/lines";
+import "mlsp/json/json";
+import "mlsp/lsp/docs";
+import "mlsp/fmt/format";
+
+fn ff_doc(params: JNode*) -> Doc* {
+  return doc_get(j_str(j_get(params, "textDocument"), "uri"));
+}
+
+fn ff_offset(d: Doc*, pos: JNode*) -> int64 {
+  return pos_to_off(&d->lines, doc_text(d), j_int(pos, "line", 0),
+                    j_int(pos, "character", 0));
+}
+
+fn ff_pos(w: JW*, d: Doc*, key: string, off: int64) {
+  var p: Pos = off_to_pos(&d->lines, doc_text(d), off);
+  jw_key(w, key);
+  jw_obj(w);
+  jw_kint(w, "line", p.line);
+  jw_kint(w, "character", p.ch);
+  jw_end_obj(w);
+}
+
+fn ff_edit(out: Buf*, d: Doc*, a: int64, b: int64, text: string) {
+  var w: JW = jw_new(out);
+  jw_arr(&w);
+  jw_obj(&w);
+  jw_key(&w, "range");
+  jw_obj(&w);
+  ff_pos(&w, d, "start", a);
+  ff_pos(&w, d, "end", b);
+  jw_end_obj(&w);
+  jw_kstr(&w, "newText", text);
+  jw_end_obj(&w);
+  jw_end_arr(&w);
+}
+
+fn ff_line_end(s: string, i: int64) -> int64 {
+  var k: int64 = s_find_byte(s_from(s, i), 10);
+  if (k < 0) {
+    return slen(s);
+  }
+  return i + k + 1;
+}
+
+fn ff_line_start(s: string, e: int64, floor: int64) -> int64 {
+  var k: int64 = e - 1;
+  if (s_at(s, k) == 10) {
+    k = k - 1;
+  }
+  while (k >= floor && s_at(s, k) != 10) {
+    k = k - 1;
+  }
+  return k + 1;
+}
+
+// bytes of whole lines that both texts share at the start
+fn ff_head(a: string, b: string) -> int64 {
+  var p: int64 = 0;
+  while (p < slen(a) && p < slen(b)) {
+    var ea: int64 = ff_line_end(a, p);
+    var eb: int64 = ff_line_end(b, p);
+    if (!s_eq(s_sub(a, p, ea), s_sub(b, p, eb))) {
+      break;
+    }
+    p = ea;
+  }
+  return p;
+}
+
+// bytes of whole lines that both texts share at the end, after floor
+fn ff_tail(a: string, b: string, floor: int64) -> int64 {
+  var ea: int64 = slen(a);
+  var eb: int64 = slen(b);
+  while (ea > floor && eb > floor) {
+    var sa: int64 = ff_line_start(a, ea, floor);
+    var sb: int64 = ff_line_start(b, eb, floor);
+    if (!s_eq(s_sub(a, sa, ea), s_sub(b, sb, eb))) {
+      break;
+    }
+    ea = sa;
+    eb = sb;
+  }
+  return slen(a) - ea;
+}
+
+export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
+  var d: Doc* = ff_doc(params);
+  if (d == 0) {
+    buf_str(out, "null");
+    return true;
+  }
+  var old: string = doc_text(d);
+  var fresh: Buf* = buf_new(slen(old) + 64);
+  defer buf_free(fresh);
+  if (fmt_text(old, fresh) != FMT_OK) {
+    buf_str(out, "null");
+    return true;
+  }
+  var now: string = buf_view(fresh);
+  if (s_eq(old, now)) {
+    buf_str(out, "[]");
+    return true;
+  }
+  var head: int64 = ff_head(old, now);
+  var tail: int64 = ff_tail(old, now, head);
+  ff_edit(out, d, head, slen(old) - tail,
+          s_sub(now, head, slen(now) - tail));
+  return true;
+}
+
+export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
+  var d: Doc* = ff_doc(params);
+  if (d == 0) {
+    buf_str(out, "null");
+    return true;
+  }
+  var range: JNode* = j_get(params, "range");
+  var lo: int64 = ff_offset(d, j_get(range, "start"));
+  var hi: int64 = ff_offset(d, j_get(range, "end"));
+  var rs: int64 = 0;
+  var re: int64 = 0;
+  var old: string = doc_text(d);
+  var fresh: Buf* = buf_new(slen(old) + 64);
+  defer buf_free(fresh);
+  if (fmt_range(old, lo, hi, &rs, &re, fresh) != FMT_OK) {
+    buf_str(out, "null");
+    return true;
+  }
+  if (s_eq(s_sub(old, rs, re), buf_view(fresh))) {
+    buf_str(out, "[]");
+    return true;
+  }
+  ff_edit(out, d, rs, re, buf_view(fresh));
+  return true;
+}

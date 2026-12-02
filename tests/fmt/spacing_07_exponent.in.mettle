@@ -1,0 +1,11 @@
+fn main() -> int32 {
+  var a: float64 = 1e-5;
+  var b: float64 = 2.5e+3;
+  var c: float64 = 1E-9;
+  var d: float64 = a*1e-5;
+  var e: float64 = b -1e-3;
+  var f: float64 = 3e9+1e-2;
+  var g: float64 = a-b;
+  if (c + d + e + f + g > 1.5) { return 1; }
+  return 0;
+}

@@ -1,0 +1,22 @@
+// round shapes for the workspace symbol queries
+export struct Circle {
+  radius: float64;
+
+  method area() -> float64 {
+    return 3.0 * this.radius * this.radius;
+  }
+}
+
+export enum Kind { Round, Flat, Pointy }
+
+export const PI_ISH: float64 = 3.14;
+
+export fn Circle_grow(c: Circle, by: float64) -> Circle {
+  var r: Circle = { radius: c.radius + by };
+  return r;
+}
+
+export fn make_circle(radius: float64) -> Circle {
+  var c: Circle = { radius: radius };
+  return c;
+}

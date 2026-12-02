@@ -1,0 +1,17 @@
+// a point on the grid
+export struct Point {
+  x: int32;
+  y: int32;
+}
+
+// the sum of both coordinates
+export fn Point_sum(p: Point) -> int32 {
+  return p.x + p.y;
+}
+
+export fn Point_scale__ptr(p: Point*, k: int32) {
+  p->x = p->x * k;
+  p->y = p->y * k;
+}
+
+export enum Color { Red = 1, Green = 2, Blue = 3 }

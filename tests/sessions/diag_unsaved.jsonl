@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/basic","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/basic/main.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\nimport \"shapes\";\n\nfn main() -> int32 {\n  var p: Point = { x: 1, y: 2 };\n  var c: Color = Color.Green;\n  p.scale(3);\n  println(\"{p.sum()} {(int32)c} {p.z}\");\n  return 0;\n}\n"}}}
+{"$wait":1}
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

@@ -1,0 +1,13 @@
+fn main() -> int32 {
+  var a: int64 = 7;
+  var b: int32 = (int32) a;
+  var c: int32 = (int32) (a + 1);
+  var d: int64 = (int64) b + 1;
+  var e: int64 = (a) + 1;
+  var f: int64 = (a +1) * 2;
+  var g: int64 = (b)*2;
+  var h: float64 = (float64) a;
+  var p: uint8* = (uint8 *)&a;
+  var k: int32 = (int32)( d );
+  return b + c + (int32)(d + e + f + g) + (int32)h + k;
+}

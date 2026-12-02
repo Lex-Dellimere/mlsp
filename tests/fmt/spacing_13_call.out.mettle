@@ -1,0 +1,18 @@
+import "std/io";
+import "std/mem";
+
+fn twice(x: int32) -> int32 { return x * 2; }
+
+fn main() -> int32 {
+  var xs: int32[3] = [1, 2, 3];
+  var a: int32 = twice(xs[1]);
+  var f: Fn(int32) -> int32 = fn(x: int32) -> int32 { return twice(x); };
+  var buf: int32[] = new int32[4];
+  defer free(buf.data);
+  if (a > 3) { a = 1; }
+  while (a < 5) { a = a + 1; }
+  for (var i: int32 = 0; i < 2; i += 1) { a = a + i; }
+  switch (a) { default: { a = 0; } }
+  println("ok");
+  return (f(a));
+}

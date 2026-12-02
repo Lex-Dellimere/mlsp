@@ -1,0 +1,15 @@
+struct P { x: int32; y: int32; }
+
+@inline fn sq(v: int32) -> int32 { return v * v; }
+
+fn main() -> int32 {
+  var p: P = { x: 1, y: 2 };
+  var xs: int32[3] = [1, 2, 3];
+  var a: int32 = p.x;
+  var b: int32 = p.y;
+  var c: int32 = p.x + p.y;
+  var t: int32 = 0;
+  for i in 0..3 { t = t + xs[i]; }
+  for j in 0 .. p.y { t = t + j; }
+  return a + b + c + t + sq(2);
+}

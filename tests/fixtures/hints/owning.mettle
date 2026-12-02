@@ -1,0 +1,85 @@
+import "std/io";
+
+struct Handle {
+  fd: int64;
+
+  method drop() { }
+}
+
+enum Slot {
+  Empty,
+  Full(Handle),
+}
+
+fn make(n: int64) -> Handle {
+  var h: Handle = { fd: n };
+  return h;
+}
+
+fn take(h: Handle) { }
+
+fn scoped() {
+  var a: Handle = make(1);
+}
+
+fn moved() {
+  var b: Handle = make(2);
+  take(b);
+}
+
+fn early(flag: bool) -> int32 {
+  var c: Handle = make(3);
+  if (flag) {
+    return 1;
+  }
+  return 2;
+}
+
+fn maybe(flag: bool) {
+  var d: Handle = make(4);
+  if (flag) {
+    take(d);
+  }
+}
+
+fn reassigned() {
+  var e: Handle = make(5);
+  e = make(6);
+}
+
+fn discarded() {
+  make(7);
+}
+
+fn temporary() -> int64 {
+  return make(8).fd;
+}
+
+fn payload(s: Slot) -> int64 {
+  match (s) {
+    case Full(h): {
+      return h.fd;
+    }
+    case Empty: {
+      return 0;
+    }
+  }
+  return -1;
+}
+
+fn built(name: string) {
+  println("said {name}");
+}
+
+fn main() -> int32 {
+  scoped();
+  moved();
+  early(true);
+  maybe(true);
+  reassigned();
+  discarded();
+  temporary();
+  payload(Slot.Full(make(9)));
+  built("x");
+  return 0;
+}

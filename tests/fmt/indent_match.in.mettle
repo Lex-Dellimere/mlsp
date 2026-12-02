@@ -1,0 +1,17 @@
+enum Shape {
+    Circle(int32),
+  Square(int32),
+Empty
+}
+
+fn area(s: Shape) -> int32 {
+var a: int32 = 0;
+match (s) {
+case Circle(r): { a = 3 * r * r; }
+    case Square(w): {
+ a = w * w;
+}
+case Empty: { a = 0; }
+}
+return a;
+}

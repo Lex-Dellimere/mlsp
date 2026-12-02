@@ -1,0 +1,141 @@
+// content-length framing over stdin and stdout
+import "std/mem";
+import "mlsp/base/text";
+import "mlsp/json/json";
+import "mlsp/sys/sys";
+
+var g_in: Buf* = 0;
+var g_out: Buf* = 0;
+var g_eof: bool = false;
+
+export fn rpc_init() {
+  g_in = buf_new(65536);
+  g_out = buf_new(65536);
+}
+
+export fn rpc_eof() -> bool {
+  return g_eof;
+}
+
+// reads what stdin has, false at end of input
+export fn rpc_fill() -> bool {
+  buf_reserve(g_in, 65536);
+  var r: int64 = sys_read(sys_stdin(), &g_in->data[g_in->len], 65536);
+  if (r <= 0) {
+    g_eof = true;
+    return false;
+  }
+  g_in->len = g_in->len + r;
+  return true;
+}
+
+fn header_length(head: string) -> int64 {
+  var i: int64 = 0;
+  var n: int64 = (int64)head.length;
+  while (i < n) {
+    var e: int64 = s_find_from(head, "\r\n", i);
+    if (e < 0) {
+      e = n;
+    }
+    var line: string = s_sub(head, i, e);
+    if (s_starts_nocase(line, "content-length:")) {
+      return s_to_int(s_trim(s_from(line, 15)));
+    }
+    i = e + 2;
+  }
+  return -1;
+}
+
+// the next complete message body, copied into body, false if none yet
+export fn rpc_next(body: Buf*) -> bool {
+  var all: string = buf_view(g_in);
+  var he: int64 = s_find(all, "\r\n\r\n");
+  if (he < 0) {
+    return false;
+  }
+  var len: int64 = header_length(s_sub(all, 0, he));
+  var start: int64 = he + 4;
+  if (len < 0) {
+    rpc_consume(start);
+    return false;
+  }
+  if (g_in->len - start < len) {
+    return false;
+  }
+  buf_clear(body);
+  buf_bytes(body, &g_in->data[start], len);
+  rpc_consume(start + len);
+  return true;
+}
+
+fn rpc_consume(n: int64) {
+  var rest: int64 = g_in->len - n;
+  if (rest > 0) {
+    memmove(g_in->data, &g_in->data[n], rest);
+  }
+  g_in->len = rest;
+}
+
+export fn rpc_send(body: string) {
+  buf_clear(g_out);
+  buf_str(g_out, "Content-Length: ");
+  buf_int(g_out, (int64)body.length);
+  buf_str(g_out, "\r\n\r\n");
+  buf_str(g_out, body);
+  sys_write_all(sys_stdout(), g_out->data, g_out->len);
+}
+
+export fn rpc_respond(id: JNode*, result: string) {
+  var b: Buf* = buf_new((int64)result.length + 64);
+  var w: JW = jw_new(b);
+  jw_obj(&w);
+  jw_kstr(&w, "jsonrpc", "2.0");
+  jw_key(&w, "id");
+  jw_node(&w, id);
+  jw_key(&w, "result");
+  jw_raw(&w, result);
+  jw_end_obj(&w);
+  rpc_send(buf_view(b));
+  buf_free(b);
+}
+
+export fn rpc_error(id: JNode*, code: int64, msg: string) {
+  var b: Buf* = buf_new(256);
+  var w: JW = jw_new(b);
+  jw_obj(&w);
+  jw_kstr(&w, "jsonrpc", "2.0");
+  jw_key(&w, "id");
+  jw_node(&w, id);
+  jw_key(&w, "error");
+  jw_obj(&w);
+  jw_kint(&w, "code", code);
+  jw_kstr(&w, "message", msg);
+  jw_end_obj(&w);
+  jw_end_obj(&w);
+  rpc_send(buf_view(b));
+  buf_free(b);
+}
+
+export fn rpc_notify(meth: string, params: string) {
+  var b: Buf* = buf_new((int64)params.length + 64);
+  var w: JW = jw_new(b);
+  jw_obj(&w);
+  jw_kstr(&w, "jsonrpc", "2.0");
+  jw_kstr(&w, "method", meth);
+  jw_key(&w, "params");
+  jw_raw(&w, params);
+  jw_end_obj(&w);
+  rpc_send(buf_view(b));
+  buf_free(b);
+}
+
+export fn rpc_log(msg: string) {
+  var b: Buf* = buf_new(256);
+  var w: JW = jw_new(b);
+  jw_obj(&w);
+  jw_kint(&w, "type", 4);
+  jw_kstr(&w, "message", msg);
+  jw_end_obj(&w);
+  rpc_notify("window/logMessage", buf_view(b));
+  buf_free(b);
+}

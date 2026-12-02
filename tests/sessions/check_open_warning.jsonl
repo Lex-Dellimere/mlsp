@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/basic","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/basic/main.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\nimport \"shapes\";\n\n// adds one to a number\nfn bump(n: int32) -> int32 {\n  return n + 1;\n}\n\nfn main() -> int32 {\n  var spare: int32 = 3;\n  var p: Point = { x: 1, y: 2 };\n  var total: int32 = p.sum() + bump(2);\n  println(\"total {total}\");\n  return 0;\n}\n"}}}
+{"$wait":2}
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

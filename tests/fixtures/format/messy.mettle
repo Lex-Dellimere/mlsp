@@ -1,0 +1,28 @@
+import "std/io";
+  import "std/conv";
+
+
+
+// greeting with accents and an emoji
+var   greeting:string="café ☕ 😀";
+
+fn  tag(label:string,n:int32)->int32{
+        return n+(int32)label.length;
+}
+
+
+fn  area(w:int32,h:int32)->int32{
+        var   a:int32=w*h;
+   if(a>100){
+      return 100;
+   }
+  return a;
+}
+
+
+fn main()->int32{
+ var total:int32=area( 4,5 )+area(10,20);
+    var t:int32=tag( "café ☕ 😀" /* naïve */ ,total )   ;
+      println("total {total} {t} {greeting}");
+    return 0;
+}   // fin é😀

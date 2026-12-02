@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/hints","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/hints/utf16.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\n\nstruct Handle {\n  fd: int64;\n\n  method drop() { }\n}\n\nfn make(n: int64) -> Handle {\n  var h: Handle = { fd: n };\n  return h;\n}\n\nfn main() -> int32 {\n  var g: Handle = make(1); println(\"héllo 😀\");\n  return 0;\n}\n"}}}
+{"$wait":1}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$FIX/hints/utf16.mettle","version":2},"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"text":""}]}}
+{"$wait":2}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://$FIX/hints/utf16.mettle"},"range":{"start":{"line":0,"character":0},"end":{"line":200,"character":0}}}}
+{"jsonrpc":"2.0","id":3,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

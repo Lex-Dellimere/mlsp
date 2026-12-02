@@ -1,0 +1,16 @@
+fn code(n: int32, c: bool) -> int32 {
+  var r: int32 = 0;
+  switch (n) {
+    case 1:
+      if (c)
+        r = 10
+      else
+        r = 11;
+    case 2:
+      r = 20;
+    default:
+      if (c)
+        r = 30;
+  }
+  return r;
+}

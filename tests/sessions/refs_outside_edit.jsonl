@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/refs","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/basic/outside.mettle","languageId":"mettle","version":1,"text":"import \"$FIX/refs/geometry\";\n\nfn go(r: Rect) -> int32 {\n  return area(r) + r.tag;\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$FIX/basic/outside.mettle"},"position":{"line":3,"character":9},"context":{"includeDeclaration":true}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$FIX/basic/outside.mettle"},"position":{"line":3,"character":9}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$FIX/basic/outside.mettle"},"position":{"line":3,"character":9},"newName":"surface"}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$FIX/basic/outside.mettle"},"position":{"line":3,"character":21},"newName":"label"}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$FIX/refs/main.mettle"},"position":{"line":8,"character":20},"newName":"surface"}}
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

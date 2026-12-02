@@ -1,0 +1,18 @@
+import "std/io";
+import "std/mem";
+
+// the closing brace of this function is missing
+fn open_ended(n: int32) -> int32 {
+  if (n > 0) {
+    return n;
+
+fn readable() -> int32 {
+  return 1;
+}
+
+struct Pair {
+  a: int32;
+  b: int32;
+}
+
+fn cut_off(x: int32,

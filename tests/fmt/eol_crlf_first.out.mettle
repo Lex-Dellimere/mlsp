@@ -1,0 +1,6 @@
+fn main() -> int32 {
+  var a: int32 = 1;
+  var b: int32 = 2;
+
+  return a + b;
+}

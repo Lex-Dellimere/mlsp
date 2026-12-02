@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/hints","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/hints/fixes.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\n\nstruct Handle {\n  fd: int64;\n\n  method drop() { }\n}\n\nstruct Maker {\n  base: int64;\n\n  method build(n: int64) -> Handle {\n    var h: Handle = { fd: n + this.base };\n    return h;\n  }\n}\n\nfn make(n: int64) -> Handle {\n  var h: Handle = { fd: n };\n  return h;\n}\n\n@explicit fn lacks_scope() {\n  var a: Handle = make(1);\n}\n\n@explicit fn lacks_param(h: Handle) {\n  println(\"param\");\n}\n\n@explicit fn lacks_assign() {\n  var b: Handle = make(2);\n  defer drop(b);\n  b = make(3);\n}\n\n@explicit fn lacks_discard() {\n  make(4);\n}\n\n@explicit fn lacks_method_discard(m: Maker*) {\n  m->build(5);\n}\n\n@explicit fn lacks_temporary() -> int64 {\n  return make(6).fd;\n}\n\nfn main() -> int32 {\n  var m: Maker = { base: 1 };\n  lacks_scope();\n  lacks_param(make(0));\n  lacks_assign();\n  lacks_discard();\n  lacks_method_discard(&m);\n  lacks_temporary();\n  return 0;\n}\n"}}}
+{"$wait":1}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$FIX/hints/fixes.mettle","version":2},"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"text":""}]}}
+{"$wait":1}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$FIX/hints/fixes.mettle"},"range":{"start":{"line":23,"character":2},"end":{"line":23,"character":2}},"context":{"diagnostics":[]}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$FIX/hints/fixes.mettle"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"context":{"diagnostics":[]}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$FIX/hints/fixes.mettle"},"range":{"start":{"line":0,"character":0},"end":{"line":200,"character":0}},"context":{"diagnostics":[]}}}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

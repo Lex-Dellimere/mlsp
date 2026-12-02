@@ -1,0 +1,19 @@
+import   "std/io";
+
+struct   P { x: int32; }
+
+fn   total(p: P) -> int32 {
+  var   t: int32 = 0;
+  const   K: int32 = 3;
+  for  i  in  0..K  {
+    if   (p.x > i)  { t = t + i; }
+  }
+  if  (t > 100) { return   K; }
+  return    t;
+}
+
+fn main() -> int32 {
+  var p: P = { x: 5 };
+  println("done");
+  return  total(p);
+}

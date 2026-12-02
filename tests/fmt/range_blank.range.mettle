@@ -1,0 +1,7 @@
+fn a() -> int32 {
+  return 1;
+}
+   
+fn c() -> int32 {
+  return 3;
+}

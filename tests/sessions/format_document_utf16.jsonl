@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/format","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/format/messy.mettle","languageId":"mettle","version":1,"text":"import \"std/io\";\n  import \"std/conv\";\n\n\n\n// greeting with accents and an emoji\nvar   greeting:string=\"café ☕ 😀\";\n\nfn  tag(label:string,n:int32)->int32{\n        return n+(int32)label.length;\n}\n\n\nfn  area(w:int32,h:int32)->int32{\n        var   a:int32=w*h;\n   if(a>100){\n      return 100;\n   }\n  return a;\n}\n\n\nfn main()->int32{\n var total:int32=area( 4,5 )+area(10,20);\n    var t:int32=tag( \"café ☕ 😀\" /* naïve */ ,total )   ;\n      println(\"total {total} {t} {greeting}\");\n    return 0;\n}   // fin é😀"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$FIX/format/messy.mettle"},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rangeFormatting","params":{"textDocument":{"uri":"file://$FIX/format/messy.mettle"},"range":{"start":{"line":24,"character":4},"end":{"line":24,"character":57}},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

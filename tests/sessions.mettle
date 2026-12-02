@@ -1,0 +1,453 @@
+// replays the client sessions in tests/sessions against a built server
+import "std/mem";
+import "std/arena";
+import "std/process";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/json/json";
+import "mlsp/sys/sys";
+
+struct Session {
+  proc: Proc;
+  inbuf: Buf*;
+  out: Buf*;
+  diags: Vec*;
+  fix: string;
+  dead: bool;
+}
+
+fn arg(argv: cstring*, i: int32) -> string {
+  var p: uint8* = (uint8*)argv[i];
+  var n: int64 = 0;
+  while (p[n] != (uint8)0) {
+    n = n + 1;
+  }
+  return sv(p, n);
+}
+
+fn say(s: string) {
+  sys_write_all(1, s.chars, slen(s));
+}
+
+fn replace_all(text: string, from: string, to: string) -> Buf* {
+  var b: Buf* = buf_new(slen(text) + 64);
+  var i: int64 = 0;
+  while (true) {
+    var k: int64 = s_find_from(text, from, i);
+    if (k < 0) {
+      break;
+    }
+    buf_str(b, s_sub(text, i, k));
+    buf_str(b, to);
+    i = k + slen(from);
+  }
+  buf_str(b, s_from(text, i));
+  return b;
+}
+
+fn send(s: Session*, body: string) {
+  var b: Buf* = buf_new(slen(body) + 64);
+  buf_str(b, "Content-Length: ");
+  buf_int(b, slen(body));
+  buf_str(b, "\r\n\r\n");
+  buf_str(b, body);
+  var off: int64 = 0;
+  while (off < b->len) {
+    var w: int64 = proc_write(s->proc.stdin_fd, &b->data[off], b->len - off);
+    if (w <= 0) {
+      s->dead = true;
+      break;
+    }
+    off = off + w;
+  }
+  buf_free(b);
+}
+
+// one framed message from the server, waiting up to ms, empty when none
+fn next_message(s: Session*, ms: int64) -> string {
+  var deadline: int64 = sys_now_ms() + ms;
+  while (true) {
+    var all: string = buf_view(s->inbuf);
+    var he: int64 = s_find(all, "\r\n\r\n");
+    if (he >= 0) {
+      var len: int64 = s_to_int(s_trim(s_sub(all, 16, he)));
+      var start: int64 = he + 4;
+      if (s->inbuf->len - start >= len) {
+        var msg: string = s_dup(s_sub(all, start, start + len));
+        var rest: int64 = s->inbuf->len - start - len;
+        memmove(s->inbuf->data, &s->inbuf->data[start + len], rest);
+        s->inbuf->len = rest;
+        return msg;
+      }
+    }
+    if (s->dead) {
+      return s_dup("");
+    }
+    var left: int64 = deadline - sys_now_ms();
+    if (left <= 0) {
+      return s_dup("");
+    }
+    var fds: int32[2];
+    fds[0] = (int32)s->proc.stdout_fd;
+    fds[1] = POLL_IN;
+    sys_poll(&fds[0], 1, left);
+    if (sys_revents(&fds[0], 0) != 0) {
+      buf_reserve(s->inbuf, 65536);
+      var r: int64 = proc_read(s->proc.stdout_fd,
+                               &s->inbuf->data[s->inbuf->len], 65536);
+      if (r <= 0) {
+        s->dead = true;
+      } else {
+        s->inbuf->len = s->inbuf->len + r;
+      }
+    }
+  }
+  return s_dup("");
+}
+
+fn record(s: Session*, msg: string) {
+  var b: Buf* = replace_all(msg, s->fix, "$FIX");
+  buf_str(s->out, buf_view(b));
+  buf_str(s->out, "\n");
+  buf_free(b);
+}
+
+// files a server message, true when it answers request id
+fn take(s: Session*, msg: string, id: int64) -> bool {
+  var a: Arena* = arena_init(65536);
+  var j: JNode* = json_parse(a, msg);
+  var answered: bool = false;
+  if (j != 0) {
+    var mid: JNode* = j_get(j, "id");
+    var meth: string = j_str(j, "method");
+    if (mid != 0 && slen(meth) == 0) {
+      record(s, msg);
+      answered = mid->num == id;
+    } else if (s_eq(meth, "textDocument/publishDiagnostics")) {
+      var box: string* = (string*)malloc(16);
+      *box = s_dup(msg);
+      vec_push(s->diags, box);
+    }
+  }
+  arena_free(a);
+  return answered;
+}
+
+fn wait_response(s: Session*, id: int64) -> bool {
+  var deadline: int64 = sys_now_ms() + 20000;
+  while (sys_now_ms() < deadline) {
+    var msg: string = next_message(s, deadline - sys_now_ms());
+    if (slen(msg) == 0) {
+      s_free(msg);
+      return false;
+    }
+    var done: bool = take(s, msg, id);
+    s_free(msg);
+    if (done) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn wait_diags(s: Session*, count: int64) -> bool {
+  var deadline: int64 = sys_now_ms() + 30000;
+  while (s->diags->len < count && sys_now_ms() < deadline) {
+    var msg: string = next_message(s, deadline - sys_now_ms());
+    if (slen(msg) == 0) {
+      s_free(msg);
+      break;
+    }
+    take(s, msg, -1);
+    s_free(msg);
+  }
+  var ok: bool = s->diags->len >= count;
+  var i: int64 = 0;
+  while (i < s->diags->len && i < count) {
+    var box: string* = (string*)vec_get(s->diags, i);
+    record(s, *box);
+    i = i + 1;
+  }
+  var rest: Vec* = vec_new();
+  while (i < s->diags->len) {
+    vec_push(rest, vec_get(s->diags, i));
+    i = i + 1;
+  }
+  vec_free(s->diags);
+  s->diags = rest;
+  return ok;
+}
+
+// a server ending in .exe runs under wine, which shows the root as drive Z:
+fn expand_fix(text: string, fix: string, wine: bool) -> Buf* {
+  if (!wine) {
+    return replace_all(text, "$FIX", fix);
+  }
+  var drive: string = s_cat("Z:", fix);
+  var uri: string = s_cat("file:///", drive);
+  var first: Buf* = replace_all(text, "file://$FIX", uri);
+  var second: Buf* = replace_all(buf_view(first), "$FIX", drive);
+  buf_free(first);
+  s_free(uri);
+  s_free(drive);
+  return second;
+}
+
+fn run_session(server: string, root: string, name: string,
+               bless: bool) -> bool {
+  var wine: bool = s_ends(server, ".exe");
+  var fix: string = s_cat(root, "/tests/fixtures");
+  var jpath: Buf* = buf_new(256);
+  defer buf_free(jpath);
+  buf_str(jpath, root);
+  buf_str(jpath, "/tests/sessions/");
+  buf_str(jpath, name);
+  buf_str(jpath, ".jsonl");
+  var raw: Buf* = sys_read_file(buf_view(jpath));
+  if (raw == 0) {
+    say("cannot read session\n");
+    return false;
+  }
+  var script: Buf* = expand_fix(buf_view(raw), fix, wine);
+  defer buf_free(script);
+  buf_free(raw);
+  var argv: string[1];
+  argv[0] = server;
+  var wine_argv: string[2];
+  wine_argv[0] = "wine";
+  wine_argv[1] = server;
+  var o: ProcOptions;
+  if (wine) {
+    proc_options_init(&o, wine_argv);
+  } else {
+    proc_options_init(&o, argv);
+  }
+  o.stdin = PROC_PIPE;
+  o.stdout = PROC_PIPE;
+  o.stderr = PROC_NULL;
+  var s: Session;
+  s.inbuf = buf_new(65536);
+  s.out = buf_new(65536);
+  s.diags = vec_new();
+  s.fix = fix;
+  if (wine) {
+    s.fix = s_cat("/Z:", fix);
+  }
+  s.dead = false;
+  if (proc_spawn(&o, &s.proc) != 0) {
+    say("cannot start the server\n");
+    return false;
+  }
+  var ok: bool = true;
+  var text: string = buf_view(script);
+  var i: int64 = 0;
+  var n: int64 = slen(text);
+  var a: Arena* = arena_init(65536);
+  while (i < n && ok) {
+    var e: int64 = s_find_from(text, "\n", i);
+    if (e < 0) {
+      e = n;
+    }
+    var line: string = s_trim(s_sub(text, i, e));
+    i = e + 1;
+    if (slen(line) == 0 || s_starts(line, "//")) {
+      continue;
+    }
+    var j: JNode* = json_parse(a, line);
+    if (j == 0) {
+      say("bad session line: ");
+      say(line);
+      say("\n");
+      ok = false;
+      break;
+    }
+    if (j_get(j, "$wait") != 0) {
+      if (!wait_diags(&s, j_int(j, "$wait", 1))) {
+        buf_str(s.out, "timeout waiting for diagnostics\n");
+        ok = false;
+      }
+      continue;
+    }
+    send(&s, line);
+    var id: JNode* = j_get(j, "id");
+    if (id != 0 && slen(j_str(j, "method")) > 0) {
+      if (!wait_response(&s, id->num)) {
+        buf_str(s.out, "timeout waiting for a response\n");
+        ok = false;
+      }
+    }
+  }
+  arena_free(a);
+  proc_close_stdin(&s.proc);
+  var st: ProcStatus;
+  var r: int64 = proc_wait_timeout(&s.proc, 5000, &st);
+  if (r != 1) {
+    proc_send(&s.proc, PROC_SIGKILL);
+    proc_wait(&s.proc, &st);
+    buf_str(s.out, "server did not exit\n");
+  } else {
+    buf_str(s.out, "exit ");
+    buf_int(s.out, (int64)st.code);
+    buf_str(s.out, "\n");
+  }
+  proc_close(&s.proc);
+  var epath: Buf* = buf_new(256);
+  buf_str(epath, root);
+  buf_str(epath, "/tests/sessions/");
+  buf_str(epath, name);
+  buf_str(epath, ".expected");
+  if (bless) {
+    sys_write_file(buf_view(epath), buf_view(s.out));
+    buf_free(epath);
+    return ok;
+  }
+  var want: Buf* = sys_read_file(buf_view(epath));
+  if (want == 0) {
+    buf_free(epath);
+    say("  no expected file\n");
+    return false;
+  }
+  if (!s_eq(buf_view(want), buf_view(s.out))) {
+    show_difference(buf_view(want), buf_view(s.out));
+    var apath: Buf* = buf_new(256);
+    buf_str(apath, buf_view(epath));
+    buf_str(apath, ".actual");
+    sys_write_file(buf_view(apath), buf_view(s.out));
+    buf_free(apath);
+    buf_free(epath);
+    return false;
+  }
+  buf_free(epath);
+  return ok;
+}
+
+fn show_difference(want: string, got: string) {
+  var i: int64 = 0;
+  var j: int64 = 0;
+  var line: int64 = 1;
+  while (true) {
+    var e1: int64 = s_find_from(want, "\n", i);
+    var e2: int64 = s_find_from(got, "\n", j);
+    if (e1 < 0) {
+      e1 = slen(want);
+    }
+    if (e2 < 0) {
+      e2 = slen(got);
+    }
+    var a: string = s_sub(want, i, e1);
+    var b: string = s_sub(got, j, e2);
+    if (!s_eq(a, b)) {
+      var lb: Buf* = buf_new(64);
+      buf_str(lb, "  line ");
+      buf_int(lb, line);
+      buf_str(lb, "\n  want: ");
+      buf_str(lb, a);
+      buf_str(lb, "\n  got:  ");
+      buf_str(lb, b);
+      buf_str(lb, "\n");
+      say(buf_view(lb));
+      buf_free(lb);
+      return;
+    }
+    if (e1 >= slen(want) || e2 >= slen(got)) {
+      return;
+    }
+    i = e1 + 1;
+    j = e2 + 1;
+    line = line + 1;
+  }
+}
+
+fn main(argc: int32, argv: cstring*) -> int32 {
+  if (argc < 2) {
+    say("usage: sessions SERVER [NAME...]\n");
+    return 2;
+  }
+  var server: string = sys_realpath(arg(argv, 1));
+  var root: string = sys_getenv("MBUILD_ROOT");
+  if (slen(root) == 0) {
+    root = sys_cwd();
+  }
+  var bless_env: string = sys_getenv("MLSP_BLESS");
+  var bless: bool = slen(bless_env) > 0;
+  var names: Vec* = vec_new();
+  if (argc > 2) {
+    var k: int32 = 2;
+    while (k < argc) {
+      var box: string* = (string*)malloc(16);
+      *box = arg(argv, k);
+      vec_push(names, box);
+      k = k + 1;
+    }
+  } else {
+    var dir: string = s_cat(root, "/tests/sessions");
+    var all: Vec* = vec_new();
+    var kinds: Vec* = vec_new();
+    sys_list_dir(dir, all, kinds);
+    var i: int64 = 0;
+    while (i < all->len) {
+      var nm: string* = (string*)vec_get(all, i);
+      if (s_ends(*nm, ".jsonl")) {
+        *nm = s_sub(*nm, 0, slen(*nm) - 6);
+        vec_push(names, nm);
+      }
+      i = i + 1;
+    }
+    sort_names(names);
+  }
+  var failed: int64 = 0;
+  var i2: int64 = 0;
+  while (i2 < names->len) {
+    var nm2: string = *(string*)vec_get(names, i2);
+    var t0: int64 = sys_now_ms();
+    var ok: bool = run_session(server, root, nm2, bless);
+    var lb: Buf* = buf_new(64);
+    if (ok) {
+      buf_str(lb, "ok    ");
+    } else {
+      buf_str(lb, "FAIL  ");
+      failed = failed + 1;
+    }
+    buf_str(lb, nm2);
+    buf_str(lb, "  ");
+    buf_int(lb, sys_now_ms() - t0);
+    buf_str(lb, " ms\n");
+    say(buf_view(lb));
+    buf_free(lb);
+    i2 = i2 + 1;
+  }
+  if (failed > 0) {
+    return 1;
+  }
+  return 0;
+}
+
+fn sort_names(v: Vec*) {
+  var i: int64 = 1;
+  while (i < v->len) {
+    var j: int64 = i;
+    while (j > 0) {
+      var a: string* = (string*)vec_get(v, j - 1);
+      var b: string* = (string*)vec_get(v, j);
+      if (str_less(*b, *a)) {
+        v->items[j - 1] = b;
+        v->items[j] = a;
+        j = j - 1;
+      } else {
+        break;
+      }
+    }
+    i = i + 1;
+  }
+}
+
+fn str_less(a: string, b: string) -> bool {
+  var i: int64 = 0;
+  while (i < slen(a) && i < slen(b)) {
+    if (s_at(a, i) != s_at(b, i)) {
+      return s_at(a, i) < s_at(b, i);
+    }
+    i = i + 1;
+  }
+  return slen(a) < slen(b);
+}

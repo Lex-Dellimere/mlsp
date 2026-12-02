@@ -1,0 +1,19 @@
+struct Node { next: Node *; val: int32; }
+
+struct Box<T> { v: T; }
+
+const SCALE: int32 = 3;
+
+fn total(n: Node *, k: int32 *) -> int32 {
+  var cur: Node * = n;
+  var pp: Node ** = &cur;
+  var w: int32 = *k;
+  var h: int32 = (*pp)->val;
+  var area: int32 = w*h;
+  var scaled: int32 = SCALE*area;
+  var wide: int32 = SCALE *(w + h);
+  var raw: uint8 * = (uint8 *)n;
+  var bx: Box<int32> = { v: 1 };
+  var bp: Box<int32> * = &bx;
+  return area + scaled + wide + bp->v;
+}

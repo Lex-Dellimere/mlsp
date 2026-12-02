@@ -1,0 +1,7 @@
+fn main() -> int32 { // start
+  var a: int32 = 1;      // kept far
+  var b: int32 = 2; // gets one
+  var c: int32 = 3; // already one
+  var d: int32 = 4;     //   inner   spacing   kept
+  return a + b + c + d;   // end
+}

@@ -1,0 +1,5 @@
+fn main() -> int32 {
+  var n: int32 = 1;
+  println("sum={n + 
+  return 0;
+}

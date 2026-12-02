@@ -1,0 +1,15 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"positionEncoding":"utf-8","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"foldingRangeProvider":true,"definitionProvider":true,"hoverProvider":true,"documentHighlightProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"completionProvider":{"triggerCharacters":[".",">"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"codeActionProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true},"serverInfo":{"name":"mlsp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":2,"result":[]}
+{"jsonrpc":"2.0","id":3,"result":[]}
+{"jsonrpc":"2.0","id":4,"result":[]}
+{"jsonrpc":"2.0","id":5,"result":[]}
+{"jsonrpc":"2.0","id":6,"result":[]}
+{"jsonrpc":"2.0","id":7,"result":[]}
+{"jsonrpc":"2.0","id":8,"result":[]}
+{"jsonrpc":"2.0","id":9,"result":[]}
+{"jsonrpc":"2.0","id":10,"result":[]}
+{"jsonrpc":"2.0","id":11,"result":[]}
+{"jsonrpc":"2.0","id":12,"result":[]}
+{"jsonrpc":"2.0","id":13,"result":[]}
+{"jsonrpc":"2.0","id":14,"result":null}
+exit 0

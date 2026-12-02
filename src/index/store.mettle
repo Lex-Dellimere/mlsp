@@ -1,0 +1,594 @@
+// keeps one FileIndex per file and follows imports
+import "std/mem";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/sys/sys";
+import "mlsp/lsp/docs";
+import "mlsp/lsp/config";
+import "mlsp/index/model";
+import "mlsp/index/parse";
+
+struct StEnt {
+  key: string;
+  fi: FileIndex*;
+  mtime: int64;
+  checked: int64;
+}
+
+struct StWs {
+  p: uint8*;
+  stamp: int64;
+}
+
+var st_files: Map* = 0;
+var st_epoch: int64 = 0;
+var st_prog: Vec* = 0;
+var st_prog_root: FileIndex* = 0;
+var st_prog_epoch: int64 = -1;
+var st_prog_at: int64 = 0;
+var st_prog_miss: bool = false;
+var st_ws: Vec* = 0;
+var st_ws_pool: Map* = 0;
+var st_ws_at: int64 = -1;
+var st_ws_stamp: int64 = 0;
+
+fn st_init() {
+  if (st_files == 0) {
+    st_files = map_new(64);
+    st_prog = vec_new();
+    st_ws = vec_new();
+    st_ws_pool = map_new(64);
+  }
+}
+
+fn st_key(p: string) -> string {
+  var k: string = sys_norm_path(p);
+  if (sys_is_windows()) {
+    var i: int64 = 0;
+    while (i < slen(k)) {
+      var c: int32 = s_at(k, i);
+      if (c >= 65 && c <= 90) {
+        k.chars[i] = (uint8)(c + 32);
+      }
+      i = i + 1;
+    }
+  }
+  return k;
+}
+
+fn st_build(path: string, d: Doc*) -> FileIndex* {
+  var np: string = sys_norm_path(path);
+  var fi: FileIndex* = 0;
+  if (d != 0) {
+    fi = idx_parse(np, doc_text(d), d->gen);
+  } else if (sys_is_file(np)) {
+    var b: Buf* = sys_read_file(np);
+    if (b != 0) {
+      fi = idx_parse(np, buf_view(b), 0);
+      buf_free(b);
+    }
+  }
+  s_free(np);
+  return fi;
+}
+
+fn st_rebuild(e: StEnt*, d: Doc*) -> FileIndex* {
+  var mt: int64 = sys_mtime(e->fi->path);
+  var fi: FileIndex* = st_build(e->fi->path, d);
+  fi_free(e->fi);
+  st_epoch = st_epoch + 1;
+  if (fi == 0) {
+    map_del(st_files, e->key);
+    s_free(e->key);
+    free(e);
+    return 0;
+  }
+  e->fi = fi;
+  e->mtime = mt;
+  e->checked = sys_now_ms();
+  return fi;
+}
+
+fn st_refresh(e: StEnt*) -> FileIndex* {
+  var d: Doc* = doc_by_path(e->fi->path);
+  var want: int64 = 0;
+  if (d != 0) {
+    want = d->gen;
+  }
+  if (want != e->fi->gen) {
+    return st_rebuild(e, d);
+  }
+  var now: int64 = sys_now_ms();
+  if (d != 0 || now - e->checked < 1000) {
+    return e->fi;
+  }
+  e->checked = now;
+  if (sys_mtime(e->fi->path) == e->mtime) {
+    return e->fi;
+  }
+  return st_rebuild(e, 0);
+}
+
+export fn idx_get(path: string) -> FileIndex* {
+  st_init();
+  var key: string = st_key(path);
+  var e: StEnt* = (StEnt*)map_get(st_files, key);
+  if (e != 0) {
+    s_free(key);
+    return st_refresh(e);
+  }
+  var mt: int64 = sys_mtime(path);
+  var fi: FileIndex* = st_build(path, doc_by_path(path));
+  if (fi == 0) {
+    s_free(key);
+    return 0;
+  }
+  e = new StEnt;
+  e->key = key;
+  e->fi = fi;
+  e->mtime = mt;
+  e->checked = sys_now_ms();
+  map_put(st_files, key, (rawptr)e);
+  return fi;
+}
+
+fn st_join(a: string, b: string) -> string {
+  if (slen(a) == 0) {
+    return s_dup(b);
+  }
+  if (s_at(a, slen(a) - 1) == 47) {
+    return s_cat(a, b);
+  }
+  return s_cat3(a, "/", b);
+}
+
+fn st_dir(p: string) -> string {
+  var k: int64 = s_rfind_byte(p, 47);
+  if (k < 0) {
+    return s_dup(".");
+  }
+  if (k == 0) {
+    return s_dup("/");
+  }
+  return s_dup(s_sub(p, 0, k));
+}
+
+fn st_real(p: string) -> string {
+  var r: string = sys_realpath(p);
+  if (slen(r) > 0) {
+    return r;
+  }
+  s_free(r);
+  return s_dup(p);
+}
+
+// the real path of base or base.mettle when it is a file, else an empty copy
+fn st_cand(base: string) -> string {
+  if (sys_is_file(base)) {
+    return st_real(base);
+  }
+  if (s_ends(base, ".mettle")) {
+    return s_dup("");
+  }
+  var with_ext: string = s_cat(base, ".mettle");
+  var r: string = s_dup("");
+  if (sys_is_file(with_ext)) {
+    s_free(r);
+    r = st_real(with_ext);
+  }
+  s_free(with_ext);
+  return r;
+}
+
+// adds one candidate path per line
+fn st_put(b: Buf*, dir: string, rel: string, suffix: string) {
+  buf_str(b, dir);
+  if (slen(rel) > 0 && slen(dir) > 0 && s_at(dir, slen(dir) - 1) != 47) {
+    buf_byte(b, 47);
+  }
+  buf_str(b, rel);
+  buf_str(b, suffix);
+  buf_byte(b, 10);
+}
+
+fn st_first(b: Buf*) -> string {
+  var text: string = buf_view(b);
+  var i: int64 = 0;
+  while (i < slen(text)) {
+    var e: int64 = s_find_from(text, "\n", i);
+    var r: string = st_cand(s_sub(text, i, e));
+    if (slen(r) > 0) {
+      return r;
+    }
+    s_free(r);
+    i = e + 1;
+  }
+  return s_dup("");
+}
+
+fn st_std(b: Buf*, ip: string) {
+  var lib: string = cfg_stdlib();
+  if (slen(lib) == 0 || !s_starts(ip, "std/")) {
+    return;
+  }
+  if (s_rfind_byte(ip, 46) <= s_rfind_byte(ip, 47) && !sys_is_windows()) {
+    st_put(b, lib, ip, ".linux.mettle");
+  }
+  st_put(b, lib, ip, "");
+}
+
+// mains is 0 unless the import is a bare package name
+fn st_dep_line(b: Buf*, mains: Buf*, line: string, dir: string, ip: string) {
+  var t: string = s_trim(line);
+  var eq: int64 = s_find_byte(t, 61);
+  var cut: int64 = s_find_byte(ip, 47);
+  var pname: string = ip;
+  var rest: string = s_sub(ip, 0, 0);
+  if (cut >= 0) {
+    pname = s_sub(ip, 0, cut);
+    rest = s_from(ip, cut + 1);
+  }
+  var value: string = s_trim(s_from(t, eq + 1));
+  if (eq < 0 || s_at(t, 0) == 35 || slen(value) == 0) {
+    return;
+  }
+  if (!s_eq(s_trim(s_sub(t, 0, eq)), pname)) {
+    return;
+  }
+  var base: string = s_dup(value);
+  if (!sys_is_abs(value)) {
+    s_free(base);
+    base = st_join(dir, value);
+  }
+  st_put(b, base, rest, "");
+  if (mains != 0) {
+    st_put(mains, base, pname, "");
+  }
+  s_free(base);
+}
+
+fn st_dep_file(b: Buf*, mains: Buf*, dir: string, ip: string) {
+  var f: string = s_cat(dir, "/mettle.deps");
+  var src: Buf* = 0;
+  if (sys_is_file(f)) {
+    src = sys_read_file(f);
+  }
+  s_free(f);
+  if (src == 0) {
+    return;
+  }
+  var text: string = buf_view(src);
+  var i: int64 = 0;
+  while (i < slen(text)) {
+    var e: int64 = s_find_from(text, "\n", i);
+    if (e < 0) {
+      e = slen(text);
+    }
+    st_dep_line(b, mains, s_sub(text, i, e), dir, ip);
+    i = e + 1;
+  }
+  buf_free(src);
+}
+
+// the mettle.deps files from the importing file's folder up to the root
+fn st_deps(b: Buf*, mains: Buf*, from: string, ip: string) {
+  var real: string = st_real(from);
+  var top: string = st_dir(real);
+  var cur: string = top;
+  var go: bool = true;
+  while (go) {
+    st_dep_file(b, mains, cur, ip);
+    var k: int64 = s_rfind_byte(cur, 47);
+    go = k > 0 && !(k == 2 && s_at(cur, 1) == 58);
+    if (go) {
+      cur = s_sub(cur, 0, k);
+    }
+  }
+  s_free(real);
+  s_free(top);
+}
+
+fn st_rest(b: Buf*, from: string, ip: string) {
+  var mains: Buf* = 0;
+  if (s_find_byte(ip, 47) < 0) {
+    mains = buf_new(256);
+  }
+  st_deps(b, mains, from, ip);
+  var dir: string = st_dir(from);
+  st_put(b, dir, ip, "");
+  s_free(dir);
+  var v: Vec* = cfg_import_paths();
+  var i: int64 = 0;
+  while (v != 0 && i < v->len) {
+    if (slen(*(string*)vec_get(v, i)) > 0) {
+      st_put(b, *(string*)vec_get(v, i), ip, "");
+    }
+    i = i + 1;
+  }
+  if (cfg_roots() != 0 && slen(cfg_first_root()) > 0) {
+    st_put(b, cfg_first_root(), ip, "");
+  }
+  if (mains != 0) {
+    buf_bytes(b, mains->data, mains->len);
+    buf_free(mains);
+  }
+}
+
+// the compiler's order: std, deps, own folder, include dirs, root, main
+fn st_find(from: string, ip: string) -> string {
+  if (slen(ip) == 0) {
+    return s_dup("");
+  }
+  if (sys_is_abs(ip)) {
+    return st_cand(ip);
+  }
+  var b: Buf* = buf_new(1024);
+  st_std(b, ip);
+  var r: string = st_first(b);
+  if (slen(r) == 0) {
+    s_free(r);
+    buf_clear(b);
+    st_rest(b, from, ip);
+    r = st_first(b);
+  }
+  buf_free(b);
+  return r;
+}
+
+fn st_guard_ok(g: string) -> bool {
+  if (s_eq(g, "windows")) {
+    return sys_is_windows();
+  }
+  if (s_eq(g, "linux") || s_eq(g, "posix")) {
+    return !sys_is_windows();
+  }
+  return slen(g) == 0 || s_eq(g, "x86_64");
+}
+
+export fn idx_resolve_import(fi: FileIndex*, im: Import*) -> string {
+  if (slen(im->resolved) > 0 || !st_guard_ok(im->guard)) {
+    return im->resolved;
+  }
+  var ip: string = sys_norm_path(im->path);
+  var r: string = st_find(fi->path, ip);
+  s_free(ip);
+  if (slen(r) == 0) {
+    s_free(r);
+    return im->resolved;
+  }
+  s_free(im->resolved);
+  im->resolved = r;
+  return r;
+}
+
+fn st_follow(cur: FileIndex*, im: Import*, seen: Map*) {
+  var p: string = idx_resolve_import(cur, im);
+  if (slen(p) == 0) {
+    if (st_guard_ok(im->guard)) {
+      st_prog_miss = true;
+    }
+    return;
+  }
+  var k: string = st_key(p);
+  if (map_has(seen, k)) {
+    s_free(k);
+    return;
+  }
+  var f: FileIndex* = idx_get(p);
+  if (f == 0) {
+    s_free(im->resolved);
+    im->resolved = s_dup("");
+    st_prog_miss = true;
+    s_free(k);
+    return;
+  }
+  map_put(seen, k, (rawptr)f);
+  vec_push(st_prog, (rawptr)f);
+}
+
+fn st_walk(root: FileIndex*) {
+  var seen: Map* = map_new(64);
+  vec_clear(st_prog);
+  st_prog_miss = false;
+  map_put(seen, st_key(root->path), (rawptr)root);
+  vec_push(st_prog, (rawptr)root);
+  var h: int64 = 0;
+  while (h < st_prog->len) {
+    var cur: FileIndex* = (FileIndex*)vec_get(st_prog, h);
+    var i: int64 = 0;
+    while (i < cur->imports->len) {
+      st_follow(cur, (Import*)vec_get(cur->imports, i), seen);
+      i = i + 1;
+    }
+    h = h + 1;
+  }
+  var j: int64 = 0;
+  while (j < seen->cap) {
+    if (seen->used[j] != (uint8)0) {
+      s_free(seen->keys[j]);
+    }
+    j = j + 1;
+  }
+  map_free(seen);
+  st_prog_root = root;
+  st_prog_epoch = st_epoch;
+  st_prog_at = sys_now_ms();
+}
+
+// touching every file rebuilds the stale ones, which bumps the epoch
+fn st_prog_ok(root: FileIndex*) -> bool {
+  if (st_prog_root != root || st_prog_epoch != st_epoch) {
+    return false;
+  }
+  if (st_prog_miss && sys_now_ms() - st_prog_at >= 1000) {
+    return false;
+  }
+  var i: int64 = 1;
+  while (i < st_prog->len && st_prog_epoch == st_epoch) {
+    idx_get(((FileIndex*)vec_get(st_prog, i))->path);
+    i = i + 1;
+  }
+  return st_prog_epoch == st_epoch;
+}
+
+export fn idx_program(fi: FileIndex*) -> Vec* {
+  st_init();
+  if (fi == 0) {
+    vec_clear(st_prog);
+    st_prog_root = 0;
+    return st_prog;
+  }
+  if (!st_prog_ok(fi)) {
+    st_walk(fi);
+  }
+  return st_prog;
+}
+
+fn st_ws_add(path: string) {
+  var w: StWs* = (StWs*)map_get(st_ws_pool, path);
+  if (w == 0) {
+    var c: string = s_dup(path);
+    w = new StWs;
+    w->p = c.chars;
+    map_put(st_ws_pool, c, (rawptr)w);
+  }
+  if (w->stamp != st_ws_stamp) {
+    w->stamp = st_ws_stamp;
+    vec_push(st_ws, (rawptr)w->p);
+  }
+}
+
+fn st_skip_dir(dir: string, name: string) -> bool {
+  if (s_at(name, 0) == 46 || s_eq(name, "node_modules")) {
+    return true;
+  }
+  if (!s_eq(name, "build")) {
+    return false;
+  }
+  var mark: string = st_join(dir, "mbuild.mettle");
+  var found: bool = sys_is_file(mark);
+  s_free(mark);
+  return found;
+}
+
+fn st_less(a: string, b: string) -> bool {
+  var n: int64 = slen(a);
+  if (slen(b) < n) {
+    n = slen(b);
+  }
+  var c: int32 = 0;
+  if (n > 0) {
+    c = memcmp(a.chars, b.chars, n);
+  }
+  if (c != 0) {
+    return c < 0;
+  }
+  return slen(a) < slen(b);
+}
+
+fn st_swap(v: Vec*, i: int64, j: int64) {
+  var t: rawptr = v->items[i];
+  v->items[i] = v->items[j];
+  v->items[j] = t;
+}
+
+// shell sort of names with kinds moving along, bytewise by name
+fn st_sort(names: Vec*, kinds: Vec*) {
+  var gap: int64 = names->len / 2;
+  while (gap > 0) {
+    var i: int64 = gap;
+    while (i < names->len) {
+      var j: int64 = i;
+      while (j >= gap && st_less(*(string*)vec_get(names, j),
+                                 *(string*)vec_get(names, j - gap))) {
+        st_swap(names, j, j - gap);
+        st_swap(kinds, j, j - gap);
+        j = j - gap;
+      }
+      i = i + 1;
+    }
+    gap = gap / 2;
+  }
+}
+
+fn st_scan(dir: string, depth: int64) {
+  var names: Vec* = vec_new();
+  var kinds: Vec* = vec_new();
+  sys_list_dir(dir, names, kinds);
+  st_sort(names, kinds);
+  var i: int64 = 0;
+  while (i < names->len) {
+    var nm: string* = (string*)vec_get(names, i);
+    var kind: int64 = (int64)vec_get(kinds, i);
+    if (kind == ENT_FILE && s_ends(*nm, ".mettle")) {
+      var f: string = st_join(dir, *nm);
+      st_ws_add(f);
+      s_free(f);
+    } else if (kind == ENT_DIR && depth < 24 && !st_skip_dir(dir, *nm)) {
+      var sub: string = st_join(dir, *nm);
+      st_scan(sub, depth + 1);
+      s_free(sub);
+    }
+    s_free(*nm);
+    free(nm);
+    i = i + 1;
+  }
+  vec_free(names);
+  vec_free(kinds);
+}
+
+export fn idx_workspace(out: Vec*) {
+  st_init();
+  if (st_ws_at < 0 || sys_now_ms() - st_ws_at >= 5000) {
+    st_ws_stamp = st_ws_stamp + 1;
+    vec_clear(st_ws);
+    var roots: Vec* = cfg_roots();
+    var i: int64 = 0;
+    while (roots != 0 && i < roots->len) {
+      st_scan(*(string*)vec_get(roots, i), 0);
+      i = i + 1;
+    }
+    st_ws_at = sys_now_ms();
+  }
+  var j: int64 = 0;
+  while (j < st_ws->len) {
+    vec_push(out, vec_get(st_ws, j));
+    j = j + 1;
+  }
+}
+
+export fn idx_shutdown() {
+  if (st_files == 0) {
+    return;
+  }
+  var i: int64 = 0;
+  while (i < st_files->cap) {
+    if (st_files->used[i] != (uint8)0) {
+      var e: StEnt* = (StEnt*)st_files->vals[i];
+      fi_free(e->fi);
+      s_free(e->key);
+      free(e);
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while (i < st_ws_pool->cap) {
+    if (st_ws_pool->used[i] != (uint8)0) {
+      free(((StWs*)st_ws_pool->vals[i])->p);
+      free(st_ws_pool->vals[i]);
+    }
+    i = i + 1;
+  }
+  map_free(st_files);
+  map_free(st_ws_pool);
+  vec_free(st_prog);
+  vec_free(st_ws);
+  st_files = 0;
+  st_prog = 0;
+  st_prog_root = 0;
+  st_prog_epoch = -1;
+  st_prog_miss = false;
+  st_ws = 0;
+  st_ws_pool = 0;
+  st_ws_at = -1;
+}

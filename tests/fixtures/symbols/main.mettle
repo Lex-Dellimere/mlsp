@@ -1,0 +1,91 @@
+import "std/io";
+import "std/mem";
+import "std/conv";
+import "shapes";
+
+// the largest grid the program draws
+// and the label it prints first
+const LIMIT: int32 = 64;
+const GREETING: string = "héllo 😀"; const AFTER_GREETING: int32 = 2;
+var counter: int64 = 0;
+type Percent = int32 where value >= 0 && value <= 100;
+
+extern fn labs(x: int64) -> int64;
+
+/* a block comment
+   that spans
+   three lines */
+struct Vec2 {
+  x: float64;
+  y: float64;
+
+  method length_sq() -> float64 {
+    return this.x * this.x + this.y * this.y;
+  }
+
+  method shift(dx: float64, dy: float64) {
+    this.x = this.x + dx;
+    this.y = this.y + dy;
+  }
+}
+
+enum Token {
+  Word(string),
+  Number(int64),
+  Eof
+}
+
+trait Describe {
+  fn describe(self: Self) -> string;
+}
+
+impl Describe for Vec2 {
+  fn describe(self: Self) -> string {
+    return "vec2";
+  }
+}
+
+export fn Vec2_dot(a: Vec2, b: Vec2) -> float64 {
+  return a.x * b.x + a.y * b.y;
+}
+
+fn first<T>(xs: T[]) -> T {
+  return xs[0];
+}
+
+fn nothing() {
+}
+
+fn total(
+  a: int32,
+  b: int32
+) -> int32 {
+  if (a > b) {
+    return a;
+  } else {
+    return b;
+  }
+}
+
+// a single comment line
+
+@test fn adds_up() -> int32 {
+  if (total(1, 2) != 2) { return 1; }
+  return 0;
+}
+
+fn main() -> int32 {
+  var sizes: int32[4] = [
+    1,
+    2,
+    3,
+    4
+  ];
+  var sum: int32 = total(
+    sizes[0],
+    sizes[1]
+  );
+  counter = counter + (int64)sum;
+  println("sum {sum}");
+  return 0;
+}

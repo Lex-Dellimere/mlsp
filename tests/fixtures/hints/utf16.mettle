@@ -1,0 +1,17 @@
+import "std/io";
+
+struct Handle {
+  fd: int64;
+
+  method drop() { }
+}
+
+fn make(n: int64) -> Handle {
+  var h: Handle = { fd: n };
+  return h;
+}
+
+fn main() -> int32 {
+  var g: Handle = make(1); println("héllo 😀");
+  return 0;
+}

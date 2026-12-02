@@ -1,0 +1,14 @@
+fn f(n: int32) -> int32 {
+  var r: int32 = 0;
+  switch (n) {
+    case 1:
+      r = 1;
+      // before two
+    case 2:
+      r = 2;
+      // before default
+    default:
+      r = 3;
+  }
+  return r;
+}

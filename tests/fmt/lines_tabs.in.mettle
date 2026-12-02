@@ -1,0 +1,11 @@
+fn main() -> int32 {
+	var n: int32 = 0;
+	if (n == 0) {
+		n	=	1;
+		// tab comment
+	}
+	  while (n < 3) {
+  		n = n + 1;
+	}
+	return n;
+}

@@ -1,0 +1,9 @@
+/* header  with   odd    spacing , ; ( ) */
+fn main() -> int32 {
+  var a: int32 = /* mid  comment */ 5;
+  var b:int32=7; /* note */
+  var c: int32 = 1;   /* far  note */
+  /* outer /* inner  nested */  still  outer */
+  var d: int32 = 2;
+  return a + b + c + d;
+}

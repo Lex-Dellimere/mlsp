@@ -1,0 +1,14 @@
+fn bump(v: int64) -> int64 {
+  var r: int64 = v;
+  asm {
+      mov rax,  {r}
+    add rax, 1
+        mov {r}, rax
+  }
+  asm { nop }
+  return r;
+}
+
+fn main() -> int32 {
+  return (int32)bump(1);
+}

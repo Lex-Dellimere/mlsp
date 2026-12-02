@@ -1,0 +1,17 @@
+fn f1(c: bool) -> int32 {
+      var y = if (c) 1
+          else 2;
+      var z = if (c) 3
+else 4;
+      return y + z;
+}
+
+fn f2(c: bool, x: int32) -> int32 {
+			return if (c)
+						x else 5;
+}
+
+fn f3(c: bool, x: int32) -> int32 {
+      return if (c)
+      x else 5;
+}

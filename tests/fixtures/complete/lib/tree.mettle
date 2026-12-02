@@ -1,0 +1,3 @@
+export struct Node {
+  value: int32;
+}

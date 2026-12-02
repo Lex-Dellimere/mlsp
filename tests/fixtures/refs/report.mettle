@@ -1,0 +1,24 @@
+import "std/io";
+import { Rect, Kind, area, perimeter, Rect_grow, Rect_reset__ptr, kind_of, SCALE } from "geometry";
+
+export fn describe(k: Kind) -> int32 {
+  match (k) {
+    case Wide(w): { return w; }
+    case Tall(h): { return h; }
+    case Flat: { return 0; }
+  }
+}
+
+export fn pick<T>(a: T, b: T) -> T {
+  var keep: T = a;
+  return keep;
+}
+
+export fn show(r: Rect*) {
+  var bigger: Rect = Rect_grow(*r, 1);
+  var fp: Fn(Rect, int32) -> Rect = &Rect_grow;
+  var twice: Rect = fp(bigger, SCALE);
+  Rect_reset__ptr(r);
+  println("{area(bigger)} {perimeter(twice)}");
+  println("{describe(kind_of(bigger))} {pick(1, 2)}");
+}

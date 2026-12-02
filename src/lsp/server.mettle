@@ -1,0 +1,286 @@
+// request dispatch and the event loop
+import "std/mem";
+import "std/arena";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/base/lines";
+import "mlsp/json/json";
+import "mlsp/sys/sys";
+import "mlsp/lsp/rpc";
+import "mlsp/lsp/docs";
+import "mlsp/lsp/config";
+import "mlsp/check/check";
+import "mlsp/feature/dispatch";
+
+export const VERSION = "0.1.0";
+
+var g_initialized: bool = false;
+var g_shutdown: bool = false;
+var g_exit: bool = false;
+var g_exit_code: int32 = 1;
+
+fn add_root_uri(uri: string) {
+  var p: string = uri_to_path(uri);
+  if (slen(p) > 0) {
+    var real: string = sys_realpath(p);
+    if (slen(real) > 0) {
+      cfg_add_root(real);
+    } else {
+      cfg_add_root(p);
+    }
+    s_free(real);
+  }
+  s_free(p);
+}
+
+fn want_utf8(params: JNode*) -> bool {
+  var encs: JNode* = j_get(j_path(params, "capabilities", "general"),
+                           "positionEncodings");
+  if (encs == 0 || encs->kind != J_ARR) {
+    return false;
+  }
+  var e: JNode* = encs->first;
+  while (e != 0) {
+    if (e->kind == J_STR && s_eq(e->s, "utf-8")) {
+      return true;
+    }
+    e = e->next;
+  }
+  return false;
+}
+
+fn on_initialize(id: JNode*, params: JNode*) {
+  var utf8: bool = want_utf8(params);
+  lines_set_utf8(utf8);
+  var opts: JNode* = j_get(params, "initializationOptions");
+  cfg_set_compiler(j_str(opts, "compiler"));
+  cfg_set_stdlib(j_str(opts, "stdlib"));
+  var ips: JNode* = j_get(opts, "importPaths");
+  if (ips != 0 && ips->kind == J_ARR) {
+    var ip: JNode* = ips->first;
+    while (ip != 0) {
+      if (ip->kind == J_STR) {
+        cfg_add_import_path(ip->s);
+      }
+      ip = ip->next;
+    }
+  }
+  var folders: JNode* = j_get(params, "workspaceFolders");
+  if (folders != 0 && folders->kind == J_ARR) {
+    var f: JNode* = folders->first;
+    while (f != 0) {
+      add_root_uri(j_str(f, "uri"));
+      f = f->next;
+    }
+  }
+  if (slen(j_str(params, "rootUri")) > 0) {
+    add_root_uri(j_str(params, "rootUri"));
+  } else if (slen(j_str(params, "rootPath")) > 0) {
+    cfg_add_root(j_str(params, "rootPath"));
+  }
+  var b: Buf* = buf_new(1024);
+  var w: JW = jw_new(b);
+  jw_obj(&w);
+  jw_key(&w, "capabilities");
+  jw_obj(&w);
+  if (utf8) {
+    jw_kstr(&w, "positionEncoding", "utf-8");
+  } else {
+    jw_kstr(&w, "positionEncoding", "utf-16");
+  }
+  jw_key(&w, "textDocumentSync");
+  jw_obj(&w);
+  jw_kbool(&w, "openClose", true);
+  jw_kint(&w, "change", 2);
+  jw_key(&w, "save");
+  jw_obj(&w);
+  jw_kbool(&w, "includeText", false);
+  jw_end_obj(&w);
+  jw_end_obj(&w);
+  feature_capabilities(&w);
+  jw_end_obj(&w);
+  jw_key(&w, "serverInfo");
+  jw_obj(&w);
+  jw_kstr(&w, "name", "mlsp");
+  jw_kstr(&w, "version", VERSION);
+  jw_end_obj(&w);
+  jw_end_obj(&w);
+  rpc_respond(id, buf_view(b));
+  buf_free(b);
+  g_initialized = true;
+}
+
+fn doc_of(params: JNode*) -> Doc* {
+  return doc_get(j_str(j_get(params, "textDocument"), "uri"));
+}
+
+fn on_did_open(params: JNode*) {
+  var td: JNode* = j_get(params, "textDocument");
+  var d: Doc* = doc_open(j_str(td, "uri"), j_str(td, "text"),
+                         j_int(td, "version", 0));
+  if (slen(d->path) > 0) {
+    check_request(d->path, true, 0);
+  }
+}
+
+fn on_did_change(params: JNode*) {
+  var d: Doc* = doc_of(params);
+  if (d == 0) {
+    return;
+  }
+  d->version = j_int(j_get(params, "textDocument"), "version", d->version);
+  var changes: JNode* = j_get(params, "contentChanges");
+  if (changes == 0) {
+    return;
+  }
+  var c: JNode* = changes->first;
+  while (c != 0) {
+    var range: JNode* = j_get(c, "range");
+    if (range == 0) {
+      doc_replace_all(d, j_str(c, "text"));
+    } else {
+      var st: JNode* = j_get(range, "start");
+      var en: JNode* = j_get(range, "end");
+      doc_edit(d, j_int(st, "line", 0), j_int(st, "character", 0),
+               j_int(en, "line", 0), j_int(en, "character", 0),
+               j_str(c, "text"));
+    }
+    c = c->next;
+  }
+  if (slen(d->path) > 0) {
+    check_request(d->path, false, check_quiet_ms());
+  }
+}
+
+fn on_did_save(params: JNode*) {
+  var d: Doc* = doc_of(params);
+  if (d == 0) {
+    return;
+  }
+  var text: JNode* = j_get(params, "text");
+  if (text != 0 && text->kind == J_STR) {
+    doc_replace_all(d, text->s);
+  }
+  if (slen(d->path) > 0) {
+    check_request(d->path, true, 0);
+  }
+}
+
+fn on_did_close(params: JNode*) {
+  var d: Doc* = doc_of(params);
+  if (d == 0) {
+    return;
+  }
+  var path: string = s_dup(d->path);
+  doc_close(d->uri);
+  if (slen(path) > 0) {
+    check_clear(path);
+  }
+  s_free(path);
+}
+
+fn on_request(id: JNode*, meth: string, params: JNode*) {
+  if (s_eq(meth, "initialize")) {
+    on_initialize(id, params);
+    return;
+  }
+  if (!g_initialized) {
+    rpc_error(id, -32002, "server not initialized");
+    return;
+  }
+  if (g_shutdown) {
+    rpc_error(id, -32600, "server is shutting down");
+    return;
+  }
+  if (s_eq(meth, "shutdown")) {
+    g_shutdown = true;
+    rpc_respond(id, "null");
+    return;
+  }
+  var b: Buf* = buf_new(4096);
+  var handled: bool = feature_request(meth, params, b);
+  if (handled) {
+    rpc_respond(id, buf_view(b));
+  } else {
+    rpc_error(id, -32601, "method not found");
+  }
+  buf_free(b);
+}
+
+fn on_notification(meth: string, params: JNode*) {
+  if (s_eq(meth, "exit")) {
+    g_exit = true;
+    if (g_shutdown) {
+      g_exit_code = 0;
+    }
+    return;
+  }
+  if (!g_initialized) {
+    return;
+  }
+  if (s_eq(meth, "textDocument/didOpen")) {
+    on_did_open(params);
+  } else if (s_eq(meth, "textDocument/didChange")) {
+    on_did_change(params);
+  } else if (s_eq(meth, "textDocument/didSave")) {
+    on_did_save(params);
+  } else if (s_eq(meth, "textDocument/didClose")) {
+    on_did_close(params);
+  }
+}
+
+fn handle(body: string) {
+  var a: Arena* = arena_init(65536);
+  var msg: JNode* = json_parse(a, body);
+  if (msg == 0 || msg->kind != J_OBJ) {
+    rpc_error(0, -32700, "parse error");
+    arena_free(a);
+    return;
+  }
+  var id: JNode* = j_get(msg, "id");
+  var meth: string = j_str(msg, "method");
+  var params: JNode* = j_get(msg, "params");
+  if (slen(meth) == 0) {
+    arena_free(a);
+    return;
+  }
+  if (id != 0) {
+    on_request(id, meth, params);
+  } else {
+    on_notification(meth, params);
+  }
+  arena_free(a);
+}
+
+export fn server_run() -> int32 {
+  rpc_init();
+  cfg_init();
+  var body: Buf* = buf_new(65536);
+  var fds: int32[16];
+  while (!g_exit) {
+    fds[0] = (int32)sys_stdin();
+    fds[1] = POLL_IN;
+    var n: int64 = 1 + check_fds(&fds[0], 1);
+    var wait: int64 = check_wait_ms();
+    sys_poll(&fds[0], n, wait);
+    if (sys_revents(&fds[0], 0) != 0) {
+      if (!rpc_fill()) {
+        break;
+      }
+      while (!g_exit && rpc_next(body)) {
+        handle(buf_view(body));
+      }
+    }
+    var i: int64 = 1;
+    while (i < n) {
+      if (sys_revents(&fds[0], i) != 0) {
+        check_pump((int64)fds[i * 2]);
+      }
+      i = i + 1;
+    }
+    check_tick();
+  }
+  check_cleanup();
+  buf_free(body);
+  return g_exit_code;
+}

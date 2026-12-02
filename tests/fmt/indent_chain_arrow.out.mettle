@@ -1,0 +1,17 @@
+struct Node {
+  val: int32;
+  next: Node*;
+}
+
+fn main() -> int32 {
+  var n: Node;
+  var p: Node* = &n;
+  n.next = p;
+  n.val = 2;
+  var a: int32 = p
+      ->next
+    ->val;
+  var b: int32 = p
+      ->val;
+  return a + b;
+}

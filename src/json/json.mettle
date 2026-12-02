@@ -1,0 +1,540 @@
+// json parsing into arena nodes and a streaming writer
+import "std/mem";
+import "std/arena";
+import "mlsp/base/text";
+
+export const J_NULL = 0;
+export const J_BOOL = 1;
+export const J_NUM = 2;
+export const J_STR = 3;
+export const J_ARR = 4;
+export const J_OBJ = 5;
+
+export struct JNode {
+  kind: int32;
+  b: bool;
+  num: int64;
+  s: string;
+  key: string;
+  first: JNode*;
+  last: JNode*;
+  next: JNode*;
+  count: int64;
+}
+
+struct JParser {
+  a: Arena*;
+  p: uint8*;
+  n: int64;
+  i: int64;
+  bad: bool;
+}
+
+fn jp_ws(jp: JParser*) {
+  while (jp->i < jp->n) {
+    var c: int32 = (int32)jp->p[jp->i];
+    if (c != 32 && c != 9 && c != 10 && c != 13) {
+      return;
+    }
+    jp->i = jp->i + 1;
+  }
+}
+
+fn jp_node(jp: JParser*, kind: int32) -> JNode* {
+  var nd: JNode* = (JNode*)arena_alloc_zeroed(jp->a, sizeof(JNode));
+  nd->kind = kind;
+  return nd;
+}
+
+fn hex_val(c: int32) -> int32 {
+  if (c >= 48 && c <= 57) {
+    return c - 48;
+  }
+  if (c >= 97 && c <= 102) {
+    return c - 87;
+  }
+  if (c >= 65 && c <= 70) {
+    return c - 55;
+  }
+  return -1;
+}
+
+fn jp_hex4(jp: JParser*) -> int32 {
+  if (jp->i + 4 > jp->n) {
+    jp->bad = true;
+    return 0;
+  }
+  var v: int32 = 0;
+  for k in 0..4 {
+    var h: int32 = hex_val((int32)jp->p[jp->i + k]);
+    if (h < 0) {
+      jp->bad = true;
+      return 0;
+    }
+    v = v * 16 + h;
+  }
+  jp->i = jp->i + 4;
+  return v;
+}
+
+fn put_utf8(out: uint8*, at: int64, cp: int32) -> int64 {
+  if (cp < 128) {
+    out[at] = (uint8)cp;
+    return 1;
+  }
+  if (cp < 2048) {
+    out[at] = (uint8)(192 | (cp >> 6));
+    out[at + 1] = (uint8)(128 | (cp & 63));
+    return 2;
+  }
+  if (cp < 65536) {
+    out[at] = (uint8)(224 | (cp >> 12));
+    out[at + 1] = (uint8)(128 | ((cp >> 6) & 63));
+    out[at + 2] = (uint8)(128 | (cp & 63));
+    return 3;
+  }
+  out[at] = (uint8)(240 | (cp >> 18));
+  out[at + 1] = (uint8)(128 | ((cp >> 12) & 63));
+  out[at + 2] = (uint8)(128 | ((cp >> 6) & 63));
+  out[at + 3] = (uint8)(128 | (cp & 63));
+  return 4;
+}
+
+fn jp_string(jp: JParser*) -> string {
+  jp->i = jp->i + 1;
+  var start: int64 = jp->i;
+  var plain: bool = true;
+  while (jp->i < jp->n) {
+    var c: int32 = (int32)jp->p[jp->i];
+    if (c == 34) {
+      break;
+    }
+    if (c == 92) {
+      plain = false;
+      jp->i = jp->i + 1;
+    }
+    jp->i = jp->i + 1;
+  }
+  if (jp->i >= jp->n) {
+    jp->bad = true;
+    return sv(jp->p, 0);
+  }
+  var end: int64 = jp->i;
+  jp->i = jp->i + 1;
+  if (plain) {
+    return sv(&jp->p[start], end - start);
+  }
+  var out: uint8* = (uint8*)arena_alloc(jp->a, end - start + 1);
+  var o: int64 = 0;
+  var k: int64 = start;
+  while (k < end) {
+    var c: int32 = (int32)jp->p[k];
+    if (c != 92) {
+      out[o] = (uint8)c;
+      o = o + 1;
+      k = k + 1;
+      continue;
+    }
+    k = k + 1;
+    var e: int32 = (int32)jp->p[k];
+    k = k + 1;
+    if (e == 110) {
+      out[o] = (uint8)10;
+      o = o + 1;
+    } else if (e == 116) {
+      out[o] = (uint8)9;
+      o = o + 1;
+    } else if (e == 114) {
+      out[o] = (uint8)13;
+      o = o + 1;
+    } else if (e == 98) {
+      out[o] = (uint8)8;
+      o = o + 1;
+    } else if (e == 102) {
+      out[o] = (uint8)12;
+      o = o + 1;
+    } else if (e == 117) {
+      var save: int64 = jp->i;
+      jp->i = k;
+      var cp: int32 = jp_hex4(jp);
+      if (cp >= 55296 && cp < 56320 && jp->i + 6 <= end &&
+          jp->p[jp->i] == (uint8)92 && jp->p[jp->i + 1] == (uint8)117) {
+        jp->i = jp->i + 2;
+        var lo: int32 = jp_hex4(jp);
+        cp = 65536 + ((cp - 55296) << 10) + (lo - 56320);
+      }
+      k = jp->i;
+      jp->i = save;
+      o = o + put_utf8(out, o, cp);
+    } else {
+      out[o] = (uint8)e;
+      o = o + 1;
+    }
+  }
+  return sv(out, o);
+}
+
+fn jp_add(parent: JNode*, child: JNode*) {
+  if (parent->last == 0) {
+    parent->first = child;
+  } else {
+    parent->last->next = child;
+  }
+  parent->last = child;
+  parent->count = parent->count + 1;
+}
+
+fn jp_word(jp: JParser*, w: string) -> bool {
+  var m: int64 = (int64)w.length;
+  if (jp->i + m > jp->n) {
+    return false;
+  }
+  if (memcmp(&jp->p[jp->i], w.chars, m) != 0) {
+    return false;
+  }
+  jp->i = jp->i + m;
+  return true;
+}
+
+fn jp_value(jp: JParser*, depth: int32) -> JNode* {
+  jp_ws(jp);
+  if (jp->i >= jp->n || depth > 200) {
+    jp->bad = true;
+    return jp_node(jp, J_NULL);
+  }
+  var c: int32 = (int32)jp->p[jp->i];
+  if (c == 123) {
+    var o: JNode* = jp_node(jp, J_OBJ);
+    jp->i = jp->i + 1;
+    jp_ws(jp);
+    if (jp->i < jp->n && jp->p[jp->i] == (uint8)125) {
+      jp->i = jp->i + 1;
+      return o;
+    }
+    while (!jp->bad) {
+      jp_ws(jp);
+      if (jp->i >= jp->n || jp->p[jp->i] != (uint8)34) {
+        jp->bad = true;
+        break;
+      }
+      var key: string = jp_string(jp);
+      jp_ws(jp);
+      if (jp->i >= jp->n || jp->p[jp->i] != (uint8)58) {
+        jp->bad = true;
+        break;
+      }
+      jp->i = jp->i + 1;
+      var v: JNode* = jp_value(jp, depth + 1);
+      v->key = key;
+      jp_add(o, v);
+      jp_ws(jp);
+      if (jp->i < jp->n && jp->p[jp->i] == (uint8)44) {
+        jp->i = jp->i + 1;
+        continue;
+      }
+      if (jp->i < jp->n && jp->p[jp->i] == (uint8)125) {
+        jp->i = jp->i + 1;
+        break;
+      }
+      jp->bad = true;
+    }
+    return o;
+  }
+  if (c == 91) {
+    var arr: JNode* = jp_node(jp, J_ARR);
+    jp->i = jp->i + 1;
+    jp_ws(jp);
+    if (jp->i < jp->n && jp->p[jp->i] == (uint8)93) {
+      jp->i = jp->i + 1;
+      return arr;
+    }
+    while (!jp->bad) {
+      var v: JNode* = jp_value(jp, depth + 1);
+      jp_add(arr, v);
+      jp_ws(jp);
+      if (jp->i < jp->n && jp->p[jp->i] == (uint8)44) {
+        jp->i = jp->i + 1;
+        continue;
+      }
+      if (jp->i < jp->n && jp->p[jp->i] == (uint8)93) {
+        jp->i = jp->i + 1;
+        break;
+      }
+      jp->bad = true;
+    }
+    return arr;
+  }
+  if (c == 34) {
+    var sn: JNode* = jp_node(jp, J_STR);
+    sn->s = jp_string(jp);
+    return sn;
+  }
+  if (c == 116 && jp_word(jp, "true")) {
+    var t: JNode* = jp_node(jp, J_BOOL);
+    t->b = true;
+    return t;
+  }
+  if (c == 102 && jp_word(jp, "false")) {
+    return jp_node(jp, J_BOOL);
+  }
+  if (c == 110 && jp_word(jp, "null")) {
+    return jp_node(jp, J_NULL);
+  }
+  if (c == 45 || ch_digit(c)) {
+    var num: JNode* = jp_node(jp, J_NUM);
+    var start: int64 = jp->i;
+    var neg: bool = false;
+    if (c == 45) {
+      neg = true;
+      jp->i = jp->i + 1;
+    }
+    var v: int64 = 0;
+    while (jp->i < jp->n && ch_digit((int32)jp->p[jp->i])) {
+      v = v * 10 + (int64)((int32)jp->p[jp->i] - 48);
+      jp->i = jp->i + 1;
+    }
+    while (jp->i < jp->n) {
+      var d: int32 = (int32)jp->p[jp->i];
+      if (ch_digit(d) || d == 46 || d == 101 || d == 69 || d == 43 ||
+          d == 45) {
+        jp->i = jp->i + 1;
+      } else {
+        break;
+      }
+    }
+    if (neg) {
+      v = -v;
+    }
+    num->num = v;
+    num->s = sv(&jp->p[start], jp->i - start);
+    return num;
+  }
+  jp->bad = true;
+  return jp_node(jp, J_NULL);
+}
+
+export fn json_parse(a: Arena*, text: string) -> JNode* {
+  var jp: JParser;
+  jp.a = a;
+  jp.p = text.chars;
+  jp.n = (int64)text.length;
+  jp.i = 0;
+  jp.bad = false;
+  var v: JNode* = jp_value(&jp, 0);
+  if (jp.bad) {
+    return 0;
+  }
+  return v;
+}
+
+export fn j_get(o: JNode*, key: string) -> JNode* {
+  if (o == 0 || o->kind != J_OBJ) {
+    return 0;
+  }
+  var c: JNode* = o->first;
+  while (c != 0) {
+    if (s_eq(c->key, key)) {
+      return c;
+    }
+    c = c->next;
+  }
+  return 0;
+}
+
+export fn j_path(o: JNode*, a: string, b: string) -> JNode* {
+  return j_get(j_get(o, a), b);
+}
+
+export fn j_str(o: JNode*, key: string) -> string {
+  var v: JNode* = j_get(o, key);
+  if (v == 0 || v->kind != J_STR) {
+    return "";
+  }
+  return v->s;
+}
+
+export fn j_int(o: JNode*, key: string, fallback: int64) -> int64 {
+  var v: JNode* = j_get(o, key);
+  if (v == 0 || v->kind != J_NUM) {
+    return fallback;
+  }
+  return v->num;
+}
+
+export fn j_bool(o: JNode*, key: string) -> bool {
+  var v: JNode* = j_get(o, key);
+  return v != 0 && v->kind == J_BOOL && v->b;
+}
+
+export fn j_at(arr: JNode*, i: int64) -> JNode* {
+  if (arr == 0 || arr->kind != J_ARR) {
+    return 0;
+  }
+  var c: JNode* = arr->first;
+  var k: int64 = 0;
+  while (c != 0 && k < i) {
+    c = c->next;
+    k = k + 1;
+  }
+  return c;
+}
+
+export struct JW {
+  b: Buf*;
+  comma: bool;
+}
+
+export fn jw_new(b: Buf*) -> JW {
+  var w: JW;
+  w.b = b;
+  w.comma = false;
+  return w;
+}
+
+fn jw_sep(w: JW*) {
+  if (w->comma) {
+    buf_byte(w->b, 44);
+  }
+  w->comma = false;
+}
+
+export fn jw_obj(w: JW*) {
+  jw_sep(w);
+  buf_byte(w->b, 123);
+}
+
+export fn jw_end_obj(w: JW*) {
+  buf_byte(w->b, 125);
+  w->comma = true;
+}
+
+export fn jw_arr(w: JW*) {
+  jw_sep(w);
+  buf_byte(w->b, 91);
+}
+
+export fn jw_end_arr(w: JW*) {
+  buf_byte(w->b, 93);
+  w->comma = true;
+}
+
+export fn jw_key(w: JW*, k: string) {
+  jw_sep(w);
+  buf_byte(w->b, 34);
+  buf_str(w->b, k);
+  buf_byte(w->b, 34);
+  buf_byte(w->b, 58);
+}
+
+export fn json_escape(b: Buf*, s: string) {
+  var n: int64 = (int64)s.length;
+  var i: int64 = 0;
+  var run: int64 = 0;
+  while (i < n) {
+    var c: int32 = (int32)s.chars[i];
+    if (c == 34 || c == 92 || c < 32) {
+      buf_bytes(b, &s.chars[run], i - run);
+      buf_byte(b, 92);
+      if (c == 34 || c == 92) {
+        buf_byte(b, c);
+      } else if (c == 10) {
+        buf_byte(b, 110);
+      } else if (c == 13) {
+        buf_byte(b, 114);
+      } else if (c == 9) {
+        buf_byte(b, 116);
+      } else {
+        buf_str(b, "u00");
+        buf_byte(b, (int32)"0123456789abcdef".chars[c >> 4]);
+        buf_byte(b, (int32)"0123456789abcdef".chars[c & 15]);
+      }
+      run = i + 1;
+    }
+    i = i + 1;
+  }
+  buf_bytes(b, &s.chars[run], n - run);
+}
+
+export fn jw_str(w: JW*, s: string) {
+  jw_sep(w);
+  buf_byte(w->b, 34);
+  json_escape(w->b, s);
+  buf_byte(w->b, 34);
+  w->comma = true;
+}
+
+export fn jw_int(w: JW*, v: int64) {
+  jw_sep(w);
+  buf_int(w->b, v);
+  w->comma = true;
+}
+
+export fn jw_bool(w: JW*, v: bool) {
+  jw_sep(w);
+  if (v) {
+    buf_str(w->b, "true");
+  } else {
+    buf_str(w->b, "false");
+  }
+  w->comma = true;
+}
+
+export fn jw_null(w: JW*) {
+  jw_sep(w);
+  buf_str(w->b, "null");
+  w->comma = true;
+}
+
+export fn jw_raw(w: JW*, text: string) {
+  jw_sep(w);
+  buf_str(w->b, text);
+  w->comma = true;
+}
+
+export fn jw_node(w: JW*, nd: JNode*) {
+  if (nd == 0) {
+    jw_null(w);
+    return;
+  }
+  if (nd->kind == J_NULL) {
+    jw_null(w);
+  } else if (nd->kind == J_BOOL) {
+    jw_bool(w, nd->b);
+  } else if (nd->kind == J_NUM) {
+    jw_raw(w, nd->s);
+  } else if (nd->kind == J_STR) {
+    jw_str(w, nd->s);
+  } else if (nd->kind == J_ARR) {
+    jw_arr(w);
+    var c: JNode* = nd->first;
+    while (c != 0) {
+      jw_node(w, c);
+      c = c->next;
+    }
+    jw_end_arr(w);
+  } else {
+    jw_obj(w);
+    var c: JNode* = nd->first;
+    while (c != 0) {
+      jw_key(w, c->key);
+      jw_node(w, c);
+      c = c->next;
+    }
+    jw_end_obj(w);
+  }
+}
+
+export fn jw_kstr(w: JW*, k: string, v: string) {
+  jw_key(w, k);
+  jw_str(w, v);
+}
+
+export fn jw_kint(w: JW*, k: string, v: int64) {
+  jw_key(w, k);
+  jw_int(w, v);
+}
+
+export fn jw_kbool(w: JW*, k: string, v: bool) {
+  jw_key(w, k);
+  jw_bool(w, v);
+}

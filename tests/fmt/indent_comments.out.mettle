@@ -1,0 +1,27 @@
+fn max3(a: int32, b: int32, c: int32) -> int32 {
+  return a + b + c;
+}
+
+fn f(n: int32) -> int32 {
+  var r: int32 = 0;
+  switch (n) {
+    // one
+    case 1: {
+      r = 1;
+      // before closing brace
+    }
+    // two
+    default: {
+      r = max3(
+        // first
+        1,
+        2, // trailing
+        3
+      );
+    }
+    // after last case
+  }
+  // last in function
+  return r;
+  // before closer
+}

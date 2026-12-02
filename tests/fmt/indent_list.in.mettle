@@ -1,0 +1,17 @@
+fn main() -> int32 {
+  var xs: int32[4] = [
+1,
+      2,
+  3,
+4
+        ];
+  var ys: int32[2] = [10,
+  20];
+  var ws: int32[3] = [7,
+                      8,
+      9];
+  var zs: int32[3] = [
+    1, 2,
+  3];
+  return xs[0] + ys[1] + ws[2] + zs[2];
+}

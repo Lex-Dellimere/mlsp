@@ -1,0 +1,24 @@
+// helpers imported as mx
+export const TAU: float64 = 6.283185;
+
+export struct Span {
+  lo: int32;
+  hi: int32;
+}
+
+export enum Axis {
+  Horizontal,
+  Vertical
+}
+
+export fn half(v: float64) -> float64 {
+  return v / 2.0;
+}
+
+export fn Span_width(s: Span) -> int32 {
+  return s.hi - s.lo;
+}
+
+fn inner_only() -> int32 {
+  return 2;
+}

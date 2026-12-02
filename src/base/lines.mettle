@@ -1,0 +1,157 @@
+// line tables and conversion between byte offsets and lsp positions
+import "std/mem";
+import "mlsp/base/text";
+
+export struct Lines {
+  starts: int64*;
+  n: int64;
+  cap: int64;
+}
+
+// lsp columns count utf-8 bytes when true, utf-16 units otherwise
+var g_utf8_columns: bool = false;
+
+export fn lines_set_utf8(on: bool) {
+  g_utf8_columns = on;
+}
+
+export fn lines_utf8() -> bool {
+  return g_utf8_columns;
+}
+
+export fn lines_build(l: Lines*, text: string) {
+  var n: int64 = (int64)text.length;
+  l->n = 0;
+  lines_push(l, 0);
+  var i: int64 = 0;
+  while (i < n) {
+    if (text.chars[i] == (uint8)10) {
+      lines_push(l, i + 1);
+    }
+    i = i + 1;
+  }
+}
+
+fn lines_push(l: Lines*, off: int64) {
+  if (l->n == l->cap) {
+    var nc: int64 = l->cap * 2;
+    if (nc < 64) {
+      nc = 64;
+    }
+    l->starts = (int64*)realloc(l->starts, nc * 8);
+    l->cap = nc;
+  }
+  l->starts[l->n] = off;
+  l->n = l->n + 1;
+}
+
+export fn lines_free(l: Lines*) {
+  free(l->starts);
+  l->starts = 0;
+  l->n = 0;
+  l->cap = 0;
+}
+
+export fn line_of(l: Lines*, off: int64) -> int64 {
+  var lo: int64 = 0;
+  var hi: int64 = l->n - 1;
+  while (lo < hi) {
+    var mid: int64 = (lo + hi + 1) / 2;
+    if (l->starts[mid] <= off) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+export fn line_end(l: Lines*, text: string, line: int64) -> int64 {
+  var e: int64 = (int64)text.length;
+  if (line + 1 < l->n) {
+    e = l->starts[line + 1] - 1;
+  }
+  if (e > l->starts[line] && text.chars[e - 1] == (uint8)13) {
+    e = e - 1;
+  }
+  return e;
+}
+
+export fn utf8_len_at(text: string, i: int64) -> int64 {
+  var c: int32 = (int32)text.chars[i];
+  var n: int64 = 1;
+  if (c >= 240) {
+    n = 4;
+  } else if (c >= 224) {
+    n = 3;
+  } else if (c >= 192) {
+    n = 2;
+  }
+  if (i + n > (int64)text.length) {
+    return 1;
+  }
+  return n;
+}
+
+fn units_of(len: int64) -> int64 {
+  if (g_utf8_columns) {
+    return len;
+  }
+  if (len == 4) {
+    return 2;
+  }
+  return 1;
+}
+
+export fn pos_to_off(l: Lines*, text: string, line: int64,
+                     ch: int64) -> int64 {
+  if (line < 0) {
+    return 0;
+  }
+  if (line >= l->n) {
+    return (int64)text.length;
+  }
+  var i: int64 = l->starts[line];
+  var e: int64 = line_end(l, text, line);
+  var units: int64 = 0;
+  while (i < e && units < ch) {
+    var len: int64 = utf8_len_at(text, i);
+    var u: int64 = units_of(len);
+    if (units + u > ch) {
+      break;
+    }
+    units = units + u;
+    i = i + len;
+  }
+  return i;
+}
+
+export fn off_col(l: Lines*, text: string, off: int64, line: int64) -> int64 {
+  var i: int64 = l->starts[line];
+  var units: int64 = 0;
+  while (i < off) {
+    var len: int64 = utf8_len_at(text, i);
+    units = units + units_of(len);
+    i = i + len;
+  }
+  return units;
+}
+
+export struct Pos {
+  line: int64;
+  ch: int64;
+}
+
+export fn off_to_pos(l: Lines*, text: string, off: int64) -> Pos {
+  var o: int64 = off;
+  if (o > (int64)text.length) {
+    o = (int64)text.length;
+  }
+  if (o < 0) {
+    o = 0;
+  }
+  var p: Pos;
+  p.line = line_of(l, o);
+  p.ch = off_col(l, text, o, p.line);
+  return p;
+}

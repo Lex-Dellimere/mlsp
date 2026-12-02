@@ -1,0 +1,31 @@
+fn pick(a: bool, b: bool, c: bool) -> int32 {
+      var x: int32 = 0;
+      if (a)
+        if (b)
+x = 1
+        else
+              x = 2
+      else
+        x = 3;
+      if (a)
+   x = 4
+      else {
+        if (b)
+x = 5;
+        if (c)
+          x = 6
+        else
+     x = 7;
+      }
+      if (a) {
+        x = 8;
+      }
+else
+        x = 9;
+      if (b) {
+        x = 10;
+      } else {
+        x = 11;
+      }
+      return x;
+}

@@ -1,0 +1,21 @@
+struct Box<T> { v: T; }
+
+fn id< T >(x: T) -> T {
+  return x;
+}
+
+fn main() -> int32 {
+  var a: int32 = 3;
+  var b: int32 = 5;
+  var bx: Box< int32 > = { v: 1 };
+  var nest: Box< Box< int32 > > = { v: bx };
+  var wide: int64 = id< int64 >(7);
+  var lt: bool = a<b;
+  var gt: bool = a>b;
+  var both: bool = a<b && b>a;
+  var zero: bool = 0<a;
+  var arr: int32[2] = [1, 2];
+  var idx: bool = arr[0]<arr[1];
+  if (id<int32>(a) < id<int32>(b)) { return 1; }
+  return 0;
+}

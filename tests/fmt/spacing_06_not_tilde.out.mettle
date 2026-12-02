@@ -1,0 +1,10 @@
+fn main() -> int32 {
+  var a: int32 = 5;
+  var b: bool = !(a == 5);
+  var c: bool = !b;
+  var d: int32 = ~a;
+  var e: bool = !c && !b;
+  if (!c && a != 5) { return ~d; }
+  if (!(a > 3)) { return 1; }
+  return 0;
+}

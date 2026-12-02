@@ -1,0 +1,76 @@
+import "std/io";
+import "shapes";
+import "mathx" as mx;
+
+const LIMIT: int32 = 64; // the largest grid the program draws
+
+type Percent = int32 where value >= 0 && value <= 100;
+
+struct Grid {
+  cells: int32;
+  label: string;
+
+  // counts every cell twice
+  method weight() -> int32 {
+    return this.cells * 2;
+  }
+}
+
+// doubles the cells of a grid
+fn Grid_double(g: Grid) -> int32 {
+  return g.cells * 2;
+}
+
+// empties a grid through a pointer
+// and keeps its label
+fn Grid_clear__ptr(g: Grid*) {
+  g->cells = 0;
+}
+
+// picks the first of two values
+fn first_of<T>(a: T, b: T) -> T {
+  return a;
+}
+
+fn bump(n: int32) -> int32 {
+  return n + 1;
+}
+
+fn area(s: Shape) -> int32 {
+  match (s) {
+    case Circle(r): { return (int32)r; }
+    case Square(w): { return w; }
+    case Empty: { return 0; }
+  }
+}
+
+fn main() -> int32 {
+  var count = 3;
+  var total: int32 = LIMIT;
+  var g: Grid = { cells: count, label: "grid" };
+  var name = g.label;
+  var hello: string = "héllo 😀"; var twin = hello;
+  for step in 0..count {
+    total = total + step;
+  }
+  if (count > 0) {
+    var total: int32 = mx.twice(UNIT);
+    println("inner {total} of {name}");
+  }
+  var shape: Shape = Shape.Circle(1.5);
+  var share: Percent = 50;
+  var gp: Grid* = &g;
+  gp->clear();
+  var both: int32 = g.double() + g.weight();
+  var pick = first_of(both, total_size(count, LIMIT));
+  var up = bump(count);
+  var again = bump(up) + both;
+  println("bumped {bump(again)}");
+  println("size {area(shape)} of {both} {pick} {share} {twin}");
+  var scaled = SCALE * count;
+  println("scaled {scaled}");
+  return total;
+}
+
+// the factor every size is scaled by
+const SCALE = 3;

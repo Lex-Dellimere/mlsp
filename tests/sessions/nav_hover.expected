@@ -1,0 +1,37 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":false}},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"foldingRangeProvider":true,"definitionProvider":true,"hoverProvider":true,"documentHighlightProvider":true,"referencesProvider":true,"renameProvider":{"prepareProvider":true},"completionProvider":{"triggerCharacters":[".",">"]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"codeActionProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true},"serverInfo":{"name":"mlsp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"markdown","value":"```mettle\nfn first_of<T>(a: T, b: T) -> T\n```\n\npicks the first of two values"},"range":{"start":{"line":64,"character":13},"end":{"line":64,"character":21}}}}
+{"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```mettle\nfn Grid_clear__ptr(g: Grid*)\n```\n\nempties a grid through a pointer\nand keeps its label"},"range":{"start":{"line":62,"character":6},"end":{"line":62,"character":11}}}}
+{"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```mettle\nfn Grid_double(g: Grid) -> int32\n```\n\ndoubles the cells of a grid"},"range":{"start":{"line":63,"character":22},"end":{"line":63,"character":28}}}}
+{"jsonrpc":"2.0","id":5,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar count: int32\n```"},"range":{"start":{"line":52,"character":17},"end":{"line":52,"character":22}}}}
+{"jsonrpc":"2.0","id":6,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar count: int32\n```"},"range":{"start":{"line":47,"character":6},"end":{"line":47,"character":11}}}}
+{"jsonrpc":"2.0","id":7,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar name: string\n```"},"range":{"start":{"line":57,"character":31},"end":{"line":57,"character":35}}}}
+{"jsonrpc":"2.0","id":8,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar pick: int32\n```"},"range":{"start":{"line":68,"character":41},"end":{"line":68,"character":45}}}}
+{"jsonrpc":"2.0","id":9,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar again: int32\n```"},"range":{"start":{"line":67,"character":24},"end":{"line":67,"character":29}}}}
+{"jsonrpc":"2.0","id":10,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar share: Percent\n```"},"range":{"start":{"line":68,"character":48},"end":{"line":68,"character":53}}}}
+{"jsonrpc":"2.0","id":11,"result":{"contents":{"kind":"markdown","value":"```mettle\nGrid.label: string\n```"},"range":{"start":{"line":50,"character":15},"end":{"line":50,"character":20}}}}
+{"jsonrpc":"2.0","id":12,"result":{"contents":{"kind":"markdown","value":"```mettle\nGrid.method weight() -> int32\n```\n\ncounts every cell twice"},"range":{"start":{"line":63,"character":35},"end":{"line":63,"character":41}}}}
+{"jsonrpc":"2.0","id":13,"result":{"contents":{"kind":"markdown","value":"```mettle\nShape.Circle(float64)\n```\n\n*shapes.mettle*"},"range":{"start":{"line":59,"character":27},"end":{"line":59,"character":33}}}}
+{"jsonrpc":"2.0","id":14,"result":{"contents":{"kind":"markdown","value":"```mettle\nShape.Square(int32)\n```\n\n*shapes.mettle*"},"range":{"start":{"line":41,"character":9},"end":{"line":41,"character":15}}}}
+{"jsonrpc":"2.0","id":15,"result":{"contents":{"kind":"markdown","value":"```mettle\nexport fn total_size(a: int32, b: int32) -> int32\n```\n\nadds the sizes of two shapes\n\n*shapes.mettle*"},"range":{"start":{"line":64,"character":28},"end":{"line":64,"character":38}}}}
+{"jsonrpc":"2.0","id":16,"result":{"contents":{"kind":"markdown","value":"```mettle\nexport const UNIT: int32\n```\n\nthe width of one cell\nin every grid\n\n*shapes.mettle*"},"range":{"start":{"line":56,"character":32},"end":{"line":56,"character":36}}}}
+{"jsonrpc":"2.0","id":17,"result":{"contents":{"kind":"markdown","value":"```mettle\nexport fn twice(n: int32) -> int32\n```\n\ndoubles a number\n\n*mathx.mettle*"},"range":{"start":{"line":56,"character":26},"end":{"line":56,"character":31}}}}
+{"jsonrpc":"2.0","id":18,"result":{"contents":{"kind":"markdown","value":"```mettle\nconst LIMIT: int32\n```\n\nthe largest grid the program draws"},"range":{"start":{"line":48,"character":21},"end":{"line":48,"character":26}}}}
+{"jsonrpc":"2.0","id":19,"result":{"contents":{"kind":"markdown","value":"```mettle\nconst SCALE: int32\n```\n\nthe factor every size is scaled by"},"range":{"start":{"line":69,"character":15},"end":{"line":69,"character":20}}}}
+{"jsonrpc":"2.0","id":20,"result":{"contents":{"kind":"markdown","value":"```mettle\nvar scaled: int32\n```"},"range":{"start":{"line":70,"character":19},"end":{"line":70,"character":25}}}}
+{"jsonrpc":"2.0","id":21,"result":{"contents":{"kind":"markdown","value":"```mettle\ng: Grid\n```"},"range":{"start":{"line":20,"character":9},"end":{"line":20,"character":10}}}}
+{"jsonrpc":"2.0","id":22,"result":{"contents":{"kind":"markdown","value":"```mettle\nstep\n```"},"range":{"start":{"line":53,"character":20},"end":{"line":53,"character":24}}}}
+{"jsonrpc":"2.0","id":23,"result":{"contents":{"kind":"markdown","value":"```mettle\nr\n```"},"range":{"start":{"line":40,"character":36},"end":{"line":40,"character":37}}}}
+{"jsonrpc":"2.0","id":24,"result":{"contents":{"kind":"markdown","value":"```mettle\nstruct Grid\n```"},"range":{"start":{"line":49,"character":9},"end":{"line":49,"character":13}}}}
+{"jsonrpc":"2.0","id":25,"result":{"contents":{"kind":"markdown","value":"```mettle\nexport enum Shape\n```\n\nshapes the main file measures\n\n*shapes.mettle*"},"range":{"start":{"line":38,"character":11},"end":{"line":38,"character":16}}}}
+{"jsonrpc":"2.0","id":26,"result":{"contents":{"kind":"markdown","value":"```mettle\ntype Percent = int32\n```"},"range":{"start":{"line":60,"character":13},"end":{"line":60,"character":20}}}}
+{"jsonrpc":"2.0","id":27,"result":{"contents":{"kind":"markdown","value":"```mettle\nT\n```"},"range":{"start":{"line":30,"character":18},"end":{"line":30,"character":19}}}}
+{"jsonrpc":"2.0","id":28,"result":{"contents":{"kind":"markdown","value":"```mettle\nGrid.method weight() -> int32\n```\n\ncounts every cell twice"},"range":{"start":{"line":13,"character":9},"end":{"line":13,"character":15}}}}
+{"jsonrpc":"2.0","id":29,"result":{"contents":{"kind":"markdown","value":"```mettle\nstruct Grid\n```"},"range":{"start":{"line":14,"character":11},"end":{"line":14,"character":15}}}}
+{"jsonrpc":"2.0","id":30,"result":null}
+{"jsonrpc":"2.0","id":31,"result":null}
+{"jsonrpc":"2.0","id":32,"result":null}
+{"jsonrpc":"2.0","id":33,"result":null}
+{"jsonrpc":"2.0","id":34,"result":null}
+{"jsonrpc":"2.0","id":35,"result":null}
+{"jsonrpc":"2.0","id":36,"result":null}
+exit 0

@@ -1,0 +1,250 @@
+// go to definition, hover and highlights
+import "mlsp/base/text";
+import "mlsp/json/json";
+import "mlsp/lsp/docs";
+import "mlsp/index/lex";
+import "mlsp/index/model";
+import "mlsp/index/store";
+import "mlsp/index/resolve";
+import "mlsp/feature/common";
+
+struct NvSpan {
+  a: int64;
+  b: int64;
+}
+
+fn nv_null(out: Buf*) -> bool {
+  buf_str(out, "null");
+  return true;
+}
+
+fn nv_zero(w: JW*, key: string) {
+  jw_key(w, key);
+  jw_obj(w);
+  jw_kint(w, "line", 0);
+  jw_kint(w, "character", 0);
+  jw_end_obj(w);
+}
+
+fn nv_file_start(w: JW*, path: string) {
+  var uri: string = path_to_uri(path);
+  jw_obj(w);
+  jw_kstr(w, "uri", uri);
+  jw_key(w, "range");
+  jw_obj(w);
+  nv_zero(w, "start");
+  nv_zero(w, "end");
+  jw_end_obj(w);
+  jw_end_obj(w);
+  s_free(uri);
+}
+
+fn nv_name_span(d: Decl*) -> NvSpan {
+  var r: NvSpan;
+  r.a = d->name_start;
+  r.b = d->name_end;
+  if (r.a < 0 || r.b <= r.a) {
+    r.a = d->start;
+    r.b = d->end;
+  }
+  return r;
+}
+
+export fn feat_definition(params: JNode*, out: Buf*) -> bool {
+  var fi: FileIndex* = ft_file(params);
+  if (fi == 0) {
+    return nv_null(out);
+  }
+  var off: int64 = ft_offset(fi, params);
+  var im: Import* = res_import_at(fi, off);
+  if (im != 0) {
+    var path: string = idx_resolve_import(fi, im);
+    if (slen(path) == 0) {
+      return nv_null(out);
+    }
+    var w: JW = jw_new(out);
+    nv_file_start(&w, path);
+    return true;
+  }
+  var d: Decl* = res_decl_at(fi, off);
+  if (d == 0) {
+    return nv_null(out);
+  }
+  var r: NvSpan = nv_name_span(d);
+  if (r.a < 0 || r.b < r.a) {
+    return nv_null(out);
+  }
+  var w2: JW = jw_new(out);
+  ft_location(&w2, d->file, r.a, r.b);
+  return true;
+}
+
+fn nv_squash(b: Buf*, s: string) {
+  var gap: bool = false;
+  var started: bool = false;
+  var i: int64 = 0;
+  while (i < slen(s)) {
+    var c: int32 = s_at(s, i);
+    if (ch_space(c)) {
+      gap = started;
+    } else {
+      if (gap) {
+        buf_byte(b, 32);
+      }
+      gap = false;
+      started = true;
+      buf_byte(b, c);
+    }
+    i = i + 1;
+  }
+}
+
+fn nv_doc_line(b: Buf*, line: string) {
+  var i: int64 = 0;
+  var e: int64 = slen(line);
+  while (i < e && (s_at(line, i) == 32 || s_at(line, i) == 9)) {
+    i = i + 1;
+  }
+  if (i + 1 < e && s_at(line, i) == 47 && s_at(line, i + 1) == 47) {
+    i = i + 2;
+    if (i < e && s_at(line, i) == 32) {
+      i = i + 1;
+    }
+  }
+  if (e > i && s_at(line, e - 1) == 13) {
+    e = e - 1;
+  }
+  buf_str(b, s_sub(line, i, e));
+}
+
+fn nv_doc(b: Buf*, d: Decl*) {
+  var text: string = s_sub(d->file->text, d->doc_start, d->doc_end);
+  var i: int64 = 0;
+  while (i < slen(text)) {
+    var e: int64 = s_find_from(text, "\n", i);
+    if (e < 0) {
+      e = slen(text);
+    }
+    if (i > 0) {
+      buf_byte(b, 10);
+    }
+    nv_doc_line(b, s_sub(text, i, e));
+    i = e + 1;
+  }
+}
+
+fn nv_base_name(path: string) -> string {
+  var k: int64 = s_rfind_byte(path, 47);
+  var k2: int64 = s_rfind_byte(path, 92);
+  if (k2 > k) {
+    k = k2;
+  }
+  return s_from(path, k + 1);
+}
+
+fn nv_infers_type(d: Decl*) -> bool {
+  var kind_ok: bool = d->kind == K_LOCAL || d->kind == K_PARAM ||
+                      d->kind == K_CONST || d->kind == K_VAR;
+  return kind_ok && slen(d->type_text) == 0 && d->init_t0 >= 0 &&
+         d->init_t1 > d->init_t0;
+}
+
+fn nv_has_parent_prefix(d: Decl*) -> bool {
+  return d->parent != 0 && (d->kind == K_FIELD || d->kind == K_METHOD ||
+                            d->kind == K_VARIANT);
+}
+
+fn nv_signature(b: Buf*, d: Decl*) {
+  if (nv_has_parent_prefix(d)) {
+    buf_str(b, d->parent->name);
+    buf_byte(b, 46);
+  }
+  nv_squash(b, d->sig);
+  if (!nv_infers_type(d)) {
+    return;
+  }
+  var ty: Buf* = buf_new(64);
+  defer buf_free(ty);
+  res_type_of(d->file, d->init_t0, d->init_t1, d->name_end, ty);
+  if (ty->len > 0) {
+    buf_str(b, ": ");
+    nv_squash(b, buf_view(ty));
+  }
+}
+
+fn nv_value(b: Buf*, fi: FileIndex*, d: Decl*) {
+  buf_str(b, "```mettle\n");
+  nv_signature(b, d);
+  buf_str(b, "\n```");
+  if (d->doc_start >= 0 && d->doc_start < d->doc_end) {
+    buf_str(b, "\n\n");
+    nv_doc(b, d);
+  }
+  if (!s_eq(d->file->path, fi->path)) {
+    buf_str(b, "\n\n*");
+    buf_str(b, nv_base_name(d->file->path));
+    buf_byte(b, 42);
+  }
+}
+
+export fn feat_hover(params: JNode*, out: Buf*) -> bool {
+  var fi: FileIndex* = ft_file(params);
+  if (fi == 0) {
+    return nv_null(out);
+  }
+  var off: int64 = ft_offset(fi, params);
+  var ti: int64 = res_tok_at(fi, off);
+  var d: Decl* = 0;
+  if (ti >= 0) {
+    d = res_decl_at(fi, off);
+  }
+  if (d == 0) {
+    return nv_null(out);
+  }
+  var tok: Tok* = &fi->toks->t[ti];
+  var v: Buf* = buf_new(256);
+  defer buf_free(v);
+  nv_value(v, fi, d);
+  var w: JW = jw_new(out);
+  jw_obj(&w);
+  jw_key(&w, "contents");
+  jw_obj(&w);
+  jw_kstr(&w, "kind", "markdown");
+  jw_kstr(&w, "value", buf_view(v));
+  jw_end_obj(&w);
+  jw_key(&w, "range");
+  ft_range(&w, fi, tok->start, tok->start + tok->len);
+  jw_end_obj(&w);
+  return true;
+}
+
+fn nv_named(d: Decl*, text: string) -> bool {
+  return s_eq(text, d->name) ||
+         (slen(d->mname) > 0 && s_eq(text, d->mname));
+}
+
+export fn feat_document_highlight(params: JNode*, out: Buf*) -> bool {
+  var fi: FileIndex* = ft_file(params);
+  if (fi == 0) {
+    return nv_null(out);
+  }
+  var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
+  var w: JW = jw_new(out);
+  jw_arr(&w);
+  var tk: Toks* = fi->toks;
+  var i: int64 = 0;
+  while (d != 0 && slen(d->name) > 0 && i < tk->ncode) {
+    var t: Tok* = &tk->t[tk->code[i]];
+    if (t->kind == T_IDENT && nv_named(d, tok_text(fi->text, t)) &&
+        res_same(d, res_decl_at(fi, t->start))) {
+      jw_obj(&w);
+      jw_key(&w, "range");
+      ft_range(&w, fi, t->start, t->start + t->len);
+      jw_kint(&w, "kind", 1);
+      jw_end_obj(&w);
+    }
+    i = i + 1;
+  }
+  jw_end_arr(&w);
+  return true;
+}

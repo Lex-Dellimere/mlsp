@@ -1,0 +1,7 @@
+// a package folder named in mettle.deps
+export fn dist_sq(ax: float64, ay: float64, bx: float64,
+                  by: float64) -> float64 {
+  var dx: float64 = ax - bx;
+  var dy: float64 = ay - by;
+  return dx * dx + dy * dy;
+}

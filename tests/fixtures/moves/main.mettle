@@ -1,0 +1,13 @@
+struct Handle {
+  fd: int64;
+
+  method drop() { }
+}
+
+fn take(h: Handle) { }
+
+fn main() -> int32 {
+  var h: Handle = { fd: 1 };
+  take(h);
+  return 0;
+}

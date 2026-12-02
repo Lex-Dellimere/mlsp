@@ -1,0 +1,54 @@
+// shapes imported without an alias
+export struct Vec2 {
+  x: float64;
+  y: float64;
+
+  method length_sq() -> float64 {
+    return this.x * this.x + this.y * this.y;
+  }
+
+  method shift(dx: float64, dy: float64) {
+    this.x = this.x + dx;
+    this.y = this.y + dy;
+  }
+}
+
+export fn Vec2_dot(a: Vec2, b: Vec2) -> float64 {
+  return a.x * b.x + a.y * b.y;
+}
+
+export fn Vec2_scale__ptr(v: Vec2*, k: float64) {
+  v->x = v->x * k;
+  v->y = v->y * k;
+}
+
+export fn stretch(v: Vec2, k: float64) -> Vec2 {
+  var out: Vec2 = { x: v.x * k, y: v.y * k };
+  return out;
+}
+
+export fn weigh_corners(top_left: Vec2, top_right: Vec2,
+                        bottom_left: Vec2, bottom_right: Vec2,
+                        centre_point: Vec2) -> float64 {
+  var sum: float64 = top_left.x + top_right.x;
+  sum = sum + bottom_left.x + bottom_right.x;
+  return sum + centre_point.x;
+}
+
+export enum Pick {
+  Circle(float64),
+  Square(float64),
+  Empty
+}
+
+export fn pick_area(p: Pick) -> float64 {
+  match (p) {
+    case Circle(r): { return 3.0 * r * r; }
+    case Square(w): { return w * w; }
+    case Empty: { return 0.0; }
+  }
+}
+
+fn private_note() -> int32 {
+  return 1;
+}

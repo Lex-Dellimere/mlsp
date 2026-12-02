@@ -1,0 +1,18 @@
+struct Pair {
+    a: int32;
+  b: int32;
+}
+
+fn main() -> int32 {
+var total: int32 = 0;
+for i in 0..10 {
+      if (i % 2 == 0) {
+total = total + i;
+    }
+      while (total > 100) {
+        total = total - 1;
+  }
+}
+var p: Pair = { a: total, b: 1 };
+return p.a + p.b;
+}

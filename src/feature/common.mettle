@@ -1,0 +1,122 @@
+// what every feature needs: the file and offset of a request, json ranges
+import "mlsp/base/text";
+import "mlsp/base/lines";
+import "mlsp/json/json";
+import "mlsp/lsp/docs";
+import "mlsp/index/model";
+import "mlsp/index/store";
+
+export fn ft_file(params: JNode*) -> FileIndex* {
+  var uri: string = j_str(j_get(params, "textDocument"), "uri");
+  var path: string = uri_to_path(uri);
+  var fi: FileIndex* = 0;
+  if (slen(path) > 0) {
+    fi = idx_get(path);
+  }
+  s_free(path);
+  return fi;
+}
+
+export fn ft_pos_offset(fi: FileIndex*, pos: JNode*) -> int64 {
+  return pos_to_off(&fi->lines, fi->text, j_int(pos, "line", 0),
+                    j_int(pos, "character", 0));
+}
+
+export fn ft_offset(fi: FileIndex*, params: JNode*) -> int64 {
+  return ft_pos_offset(fi, j_get(params, "position"));
+}
+
+fn ft_pos(w: JW*, fi: FileIndex*, key: string, off: int64) {
+  var p: Pos = off_to_pos(&fi->lines, fi->text, off);
+  jw_key(w, key);
+  jw_obj(w);
+  jw_kint(w, "line", p.line);
+  jw_kint(w, "character", p.ch);
+  jw_end_obj(w);
+}
+
+export fn ft_range(w: JW*, fi: FileIndex*, a: int64, b: int64) {
+  jw_obj(w);
+  ft_pos(w, fi, "start", a);
+  ft_pos(w, fi, "end", b);
+  jw_end_obj(w);
+}
+
+export fn ft_location(w: JW*, fi: FileIndex*, a: int64, b: int64) {
+  var uri: string = path_to_uri(fi->path);
+  jw_obj(w);
+  jw_kstr(w, "uri", uri);
+  jw_key(w, "range");
+  ft_range(w, fi, a, b);
+  jw_end_obj(w);
+  s_free(uri);
+}
+
+// lsp SymbolKind numbers
+export fn ft_symbol_kind(kind: int32) -> int64 {
+  if (kind == K_STRUCT) {
+    return 23;
+  }
+  if (kind == K_FIELD) {
+    return 8;
+  }
+  if (kind == K_METHOD) {
+    return 6;
+  }
+  if (kind == K_ENUM) {
+    return 10;
+  }
+  if (kind == K_VARIANT) {
+    return 22;
+  }
+  if (kind == K_TRAIT || kind == K_EFFECT) {
+    return 11;
+  }
+  if (kind == K_IMPL) {
+    return 19;
+  }
+  if (kind == K_CONST) {
+    return 14;
+  }
+  if (kind == K_VAR || kind == K_EXTERN_VAR || kind == K_PARAM ||
+      kind == K_LOCAL) {
+    return 13;
+  }
+  if (kind == K_TYPE) {
+    return 26;
+  }
+  return 12;
+}
+
+// lsp CompletionItemKind numbers
+export fn ft_item_kind(kind: int32) -> int64 {
+  if (kind == K_STRUCT) {
+    return 22;
+  }
+  if (kind == K_FIELD) {
+    return 5;
+  }
+  if (kind == K_METHOD) {
+    return 2;
+  }
+  if (kind == K_ENUM) {
+    return 13;
+  }
+  if (kind == K_VARIANT) {
+    return 20;
+  }
+  if (kind == K_TRAIT || kind == K_EFFECT) {
+    return 8;
+  }
+  if (kind == K_CONST) {
+    return 21;
+  }
+  if (kind == K_VAR || kind == K_EXTERN_VAR || kind == K_PARAM ||
+      kind == K_LOCAL) {
+    return 6;
+  }
+  if (kind == K_TYPE) {
+    return 25;
+  }
+  return 3;
+}

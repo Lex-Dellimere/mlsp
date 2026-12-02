@@ -1,0 +1,39 @@
+import "std/io";
+import "geometry";
+import "report";
+
+fn total_of(r: Rect, count: int32) -> int32 {
+  var total: int32 = 0;
+  var i: int32 = 0;
+  while (i < count) {
+    total = total + area(r);
+    i = i + 1;
+  }
+  return total;
+}
+
+fn main() -> int32 {
+  var box: Rect = { width: 4, height: 2 };
+  box.width = box.width + 1;
+  box.tag = 7;
+  var grown: Rect = box.grow(2);
+  var p: Rect* = &box;
+  p->height = 6;
+  p->tag = p->tag + 1;
+  var shape: Kind = kind_of(box);
+  var again: Kind = Kind.Flat;
+  println("area {area(box)} of {box.width} by {p->height}");
+  println("kind {describe(shape)} {describe(again)} scale {SCALE}");
+  println("total {total_of(grown, 3)}");
+  show(&grown);
+  p->reset();
+  println("pair {pair_sum()}");
+  return 0;
+}
+
+fn pair_sum() -> int32 {
+  var q: Pair;
+  q.left = 1;
+  q.right = 2;
+  return q.sum();
+}

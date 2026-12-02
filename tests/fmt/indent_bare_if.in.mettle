@@ -1,0 +1,20 @@
+fn pick(c: bool, a: int32) -> int32 {
+      var x: int32 = 0;
+      if (c)
+x = 1
+      else
+          x = 2;
+      if (c)
+   x = 3
+else if (a > 1)
+              x = 4
+   else
+ x = 5;
+      x = x + 1;
+      if (c)
+   // note
+ x = 6;
+      if (a > 3)   // tail
+        x = 7;
+      return x;
+}

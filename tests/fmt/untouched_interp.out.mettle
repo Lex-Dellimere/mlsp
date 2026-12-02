@@ -1,0 +1,16 @@
+import "std/io";
+
+fn id(v: int32) -> int32 { return v; }
+
+fn main() -> int32 {
+  var n: int32 = 3;
+  var s: int32 = 4;
+  var a: string = "n={n}, twice={n*2}, sum={n+s}";
+  var b: string = "{ n  +  s } and {id( n )}  {{ literal";
+  var c: string = "x{n<<1}y{ s>>1 }z";
+  println(a);
+  println("{n   *   s} done  here");
+  println(b);
+  println(c);
+  return 0;
+}

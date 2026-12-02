@@ -1,0 +1,20 @@
+// shapes the main file measures
+export enum Shape {
+  Circle(float64),
+  Square(int32),
+  Empty
+}
+
+// the width of one cell
+// in every grid
+export const UNIT: int32 = 2;
+
+export struct Point {
+  x: int32;
+  y: int32;
+}
+
+// adds the sizes of two shapes
+export fn total_size(a: int32, b: int32) -> int32 {
+  return a + b;
+}

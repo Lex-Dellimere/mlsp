@@ -1,0 +1,406 @@
+// inlay hints and quick fixes from the compiler's ownership records
+import "std/arena";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/base/lines";
+import "mlsp/json/json";
+import "mlsp/lsp/docs";
+import "mlsp/check/check";
+import "mlsp/index/lex";
+
+fn hn_doc(params: JNode*) -> Doc* {
+  return doc_get(j_str(j_get(params, "textDocument"), "uri"));
+}
+
+fn hn_root(a: Arena*, d: Doc*) -> JNode* {
+  if (d == 0) {
+    return 0;
+  }
+  var own: string = check_ownership(d->path);
+  if (slen(own) == 0) {
+    return 0;
+  }
+  return json_parse(a, own);
+}
+
+fn hn_in_range(range: JNode*, line: int64) -> bool {
+  if (range == 0) {
+    return true;
+  }
+  var lo: int64 = j_int(j_get(range, "start"), "line", 0);
+  var hi: int64 = j_int(j_get(range, "end"), "line", 2147483647);
+  if (hi > lo && j_int(j_get(range, "end"), "character", 1) == 0) {
+    hi = hi - 1;
+  }
+  return line >= lo && line <= hi;
+}
+
+fn hn_pos(w: JW*, d: Doc*, key: string, off: int64) {
+  var p: Pos = off_to_pos(&d->lines, doc_text(d), off);
+  jw_key(w, key);
+  jw_obj(w);
+  jw_kint(w, "line", p.line);
+  jw_kint(w, "character", p.ch);
+  jw_end_obj(w);
+}
+
+fn hn_key(r: JNode*) -> int64 {
+  return j_int(r, "line", 0) * 1000000 + j_int(r, "column", 0);
+}
+
+fn hn_insert(recs: Vec*, r: JNode*) {
+  vec_push(recs, r);
+  var i: int64 = recs->len - 1;
+  while (i > 0 && hn_key(r) < hn_key((JNode*)vec_get(recs, i - 1))) {
+    recs->items[i] = recs->items[i - 1];
+    i = i - 1;
+  }
+  recs->items[i] = r;
+}
+
+fn hn_first(root: JNode*, key: string) -> JNode* {
+  var list: JNode* = j_get(root, key);
+  if (list == 0 || list->kind != J_ARR) {
+    return 0;
+  }
+  return list->first;
+}
+
+// the inserted records on lines of the document and of the range, in order
+fn hn_pick(a: Arena*, d: Doc*, range: JNode*, recs: Vec*) {
+  var r: JNode* = hn_first(hn_root(a, d), "ownership");
+  while (r != 0) {
+    var line: int64 = j_int(r, "line", 0) - 1;
+    if (j_bool(r, "inserted") && line >= 0 && line < d->lines.n &&
+        hn_in_range(range, line)) {
+      hn_insert(recs, r);
+    }
+    r = r->next;
+  }
+}
+
+fn hn_label(b: Buf*, r: JNode*) {
+  var kind: string = j_str(r, "kind");
+  var subject: string = j_str(r, "subject");
+  if (s_ends(kind, "-drop") || s_eq(kind, "drop-runs")) {
+    if (s_starts(subject, "__")) {
+      buf_str(b, "temp dropped");
+      return;
+    }
+    buf_str(b, "drop");
+    if (slen(subject) > 0) {
+      buf_byte(b, 32);
+      buf_str(b, subject);
+    }
+  } else if (s_eq(kind, "temporary")) {
+    buf_str(b, "temp dropped");
+  } else if (s_eq(kind, "move")) {
+    buf_str(b, "moved");
+  } else if (s_eq(kind, "glue")) {
+    buf_str(b, "drop code for ");
+    buf_str(b, j_str(r, "type"));
+  } else {
+    buf_str(b, kind);
+  }
+}
+
+fn hn_has(list: string, item: string, sep: string) -> bool {
+  var i: int64 = 0;
+  while (true) {
+    var k: int64 = s_find_from(list, item, i);
+    if (k < 0) {
+      return false;
+    }
+    var e: int64 = k + slen(item);
+    var front: bool = k == 0;
+    if (k >= slen(sep) && s_eq(s_sub(list, k - slen(sep), k), sep)) {
+      front = true;
+    }
+    if (front && (e == slen(list) || s_starts(s_from(list, e), sep))) {
+      return true;
+    }
+    i = k + 1;
+  }
+  return false;
+}
+
+fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
+  var one: Buf* = buf_new(64);
+  defer buf_free(one);
+  hn_label(one, r);
+  if (!hn_has(buf_view(label), buf_view(one), ", ")) {
+    if (label->len > 0) {
+      buf_str(label, ", ");
+    }
+    buf_str(label, buf_view(one));
+  }
+  var reason: string = j_str(r, "reason");
+  if (slen(reason) > 0 && !hn_has(buf_view(tip), reason, "\n\n")) {
+    if (tip->len > 0) {
+      buf_str(tip, "\n\n");
+    }
+    buf_str(tip, reason);
+  }
+}
+
+fn hn_line_end(d: Doc*, line: int64) -> int64 {
+  var t: string = doc_text(d);
+  var e: int64 = line_end(&d->lines, t, line);
+  while (e > d->lines.starts[line] && ch_space(s_at(t, e - 1))) {
+    e = e - 1;
+  }
+  return e;
+}
+
+export fn feat_inlay_hint(params: JNode*, out: Buf*) -> bool {
+  var a: Arena* = arena_init(65536);
+  defer arena_free(a);
+  var d: Doc* = hn_doc(params);
+  var recs: Vec* = vec_new();
+  defer vec_free(recs);
+  hn_pick(a, d, j_get(params, "range"), recs);
+  var label: Buf* = buf_new(64);
+  defer buf_free(label);
+  var tip: Buf* = buf_new(256);
+  defer buf_free(tip);
+  var w: JW = jw_new(out);
+  jw_arr(&w);
+  var i: int64 = 0;
+  while (i < recs->len) {
+    var line: int64 = j_int((JNode*)vec_get(recs, i), "line", 1);
+    buf_clear(label);
+    buf_clear(tip);
+    while (i < recs->len &&
+           j_int((JNode*)vec_get(recs, i), "line", 1) == line) {
+      hn_add(label, tip, (JNode*)vec_get(recs, i));
+      i = i + 1;
+    }
+    jw_obj(&w);
+    hn_pos(&w, d, "position", hn_line_end(d, line - 1));
+    jw_kstr(&w, "label", buf_view(label));
+    jw_kbool(&w, "paddingLeft", true);
+    jw_kstr(&w, "tooltip", buf_view(tip));
+    jw_end_obj(&w);
+  }
+  jw_end_arr(&w);
+  return true;
+}
+
+fn hn_base(p: string) -> string {
+  var k: int64 = s_rfind_byte(p, 47);
+  var k2: int64 = s_rfind_byte(p, 92);
+  if (k2 > k) {
+    k = k2;
+  }
+  return s_from(p, k + 1);
+}
+
+// the compiler checked the document, or the hidden copy it made of it
+fn hn_ours(d: Doc*, file: string) -> bool {
+  var theirs: string = hn_base(file);
+  return s_eq(hn_base(d->path), theirs) ||
+         (s_starts(theirs, ".") && s_ends(theirs, ".mlsp.mettle"));
+}
+
+fn hn_tok(tk: Toks*, i: int64) -> Tok* {
+  return &tk->t[tk->code[i]];
+}
+
+fn hn_is(t: string, k: Tok*, p: string) -> bool {
+  return k->kind == T_PUNCT && s_eq(tok_text(t, k), p);
+}
+
+// the first code token that starts at or after offset off
+fn hn_tok_at(tk: Toks*, off: int64) -> int64 {
+  var i: int64 = 0;
+  while (i < tk->ncode && hn_tok(tk, i)->start < off) {
+    i = i + 1;
+  }
+  return i;
+}
+
+// the offset of the first top level one byte token c before stop
+fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
+               stop: int64) -> int64 {
+  var depth: int64 = 0;
+  var i: int64 = from_tok;
+  while (i < tk->ncode) {
+    var k: Tok* = hn_tok(tk, i);
+    if (k->start >= stop) {
+      break;
+    }
+    if (k->kind == T_PUNCT && k->len == 1) {
+      var b: int32 = s_at(t, k->start);
+      if (b == c && depth <= 0) {
+        return k->start;
+      }
+      if (b == 40 || b == 91 || b == 123) {
+        depth = depth + 1;
+      } else if (b == 41 || b == 93 || b == 125) {
+        depth = depth - 1;
+      }
+    }
+    i = i + 1;
+  }
+  return stop;
+}
+
+// the start of the name chain before the ( token i, or -1 for any other callee
+fn hn_call_start(t: string, tk: Toks*, i: int64) -> int64 {
+  var k: int64 = i - 1;
+  while (k >= 0 && hn_tok(tk, k)->kind == T_IDENT) {
+    if (k >= 1 && (hn_is(t, hn_tok(tk, k - 1), ".") ||
+                   hn_is(t, hn_tok(tk, k - 1), "->"))) {
+      k = k - 2;
+    } else {
+      return hn_tok(tk, k)->start;
+    }
+  }
+  return -1;
+}
+
+fn hn_put(b: Buf*, x: string, y: string, z: string) {
+  buf_str(b, x);
+  buf_str(b, y);
+  buf_str(b, z);
+}
+
+fn hn_short(s: string, other: string) -> string {
+  if (slen(s) > 30 || s_find_byte(s, 10) >= 0) {
+    return other;
+  }
+  return s;
+}
+
+// the edit the compiler's own fix makes, or false when it cannot be built
+fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
+  var t: string = doc_text(d);
+  var line: int64 = j_int(f, "line", 0) - 1;
+  if (line < 0 || line >= d->lines.n) {
+    return false;
+  }
+  var ls: int64 = d->lines.starts[line];
+  var at: int64 = ls + j_int(f, "column", 1) - 1;
+  if (at < ls || at >= slen(t)) {
+    return false;
+  }
+  var first: int64 = ls;
+  while (first < slen(t) && (s_at(t, first) == 32 || s_at(t, first) == 9)) {
+    first = first + 1;
+  }
+  var indent: string = s_sub(t, ls, first);
+  var kind: string = j_str(f, "kind");
+  var text: string = j_str(f, "text");
+  var tk: Toks* = lex(t);
+  defer toks_free(tk);
+  var tx: Buf* = buf_new(128);
+  defer buf_free(tx);
+  var a: int64 = ls;
+  var b: int64 = ls;
+  var shown: string = s_trim(text);
+  if (s_ends(shown, ";")) {
+    shown = s_sub(shown, 0, slen(shown) - 1);
+  }
+  if (s_eq(kind, "insert-before")) {
+    hn_put(title, "insert ", shown, "");
+    hn_put(tx, indent, text, "\n");
+  } else {
+    var from_tok: int64 = hn_tok_at(tk, at);
+    if (s_eq(kind, "assign-hold")) {
+      from_tok = hn_tok_at(tk, first);
+    }
+    b = hn_find_top(t, tk, from_tok, 59, slen(t));
+    if (b >= slen(t)) {
+      return false;
+    }
+    if (s_eq(kind, "insert-after")) {
+      b = b + 1;
+      a = b;
+      hn_put(title, "insert ", shown, "");
+      hn_put(tx, "\n", indent, text);
+    } else if (s_eq(kind, "wrap-drop")) {
+      a = at;
+      if (s_at(t, at) == 40) {
+        a = hn_call_start(t, tk, from_tok);
+      }
+      if (a < 0) {
+        return false;
+      }
+      var call: string = s_sub(t, a, b);
+      hn_put(title, "wrap ", hn_short(call, "the value"), " in drop");
+      hn_put(tx, "drop(", call, ")");
+    } else if (s_eq(kind, "assign-hold")) {
+      a = first;
+      var eq: int64 = hn_find_top(t, tk, from_tok, 61, b);
+      if (eq >= b) {
+        return false;
+      }
+      var target: string = s_trim(s_sub(t, a, eq));
+      hn_put(title, "drop ", hn_short(target, "the old value"),
+             " before assigning");
+      hn_put(tx, "var ", text, " = ");
+      hn_put(tx, s_trim(s_sub(t, eq + 1, b)), ";\n", indent);
+      hn_put(tx, "drop(", target, ");\n");
+      hn_put(tx, indent, target, " = ");
+      buf_str(tx, text);
+    } else {
+      return false;
+    }
+  }
+  var w: JW = jw_new(ed);
+  jw_arr(&w);
+  jw_obj(&w);
+  jw_key(&w, "range");
+  jw_obj(&w);
+  hn_pos(&w, d, "start", a);
+  hn_pos(&w, d, "end", b);
+  jw_end_obj(&w);
+  jw_kstr(&w, "newText", buf_view(tx));
+  jw_end_obj(&w);
+  jw_end_arr(&w);
+  return true;
+}
+
+fn hn_action(w: JW*, d: Doc*, title: string, edit: string) {
+  var key: Buf* = buf_new(128);
+  defer buf_free(key);
+  json_escape(key, d->uri);
+  jw_obj(w);
+  jw_kstr(w, "title", title);
+  jw_kstr(w, "kind", "quickfix");
+  jw_key(w, "edit");
+  jw_obj(w);
+  jw_key(w, "changes");
+  jw_obj(w);
+  jw_key(w, buf_view(key));
+  jw_raw(w, edit);
+  jw_end_obj(w);
+  jw_end_obj(w);
+  jw_end_obj(w);
+}
+
+export fn feat_code_action(params: JNode*, out: Buf*) -> bool {
+  var a: Arena* = arena_init(65536);
+  defer arena_free(a);
+  var d: Doc* = hn_doc(params);
+  var f: JNode* = hn_first(hn_root(a, d), "fixes");
+  var range: JNode* = j_get(params, "range");
+  var edit: Buf* = buf_new(256);
+  defer buf_free(edit);
+  var title: Buf* = buf_new(64);
+  defer buf_free(title);
+  var w: JW = jw_new(out);
+  jw_arr(&w);
+  while (f != 0) {
+    buf_clear(edit);
+    buf_clear(title);
+    if (hn_ours(d, j_str(f, "file")) &&
+        hn_in_range(range, j_int(f, "line", 0) - 1) &&
+        hn_fix_edit(d, f, edit, title)) {
+      hn_action(&w, d, buf_view(title), buf_view(edit));
+    }
+    f = f->next;
+  }
+  jw_end_arr(&w);
+  return true;
+}

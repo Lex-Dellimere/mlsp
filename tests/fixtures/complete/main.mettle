@@ -1,0 +1,88 @@
+// the file the completion sessions open and edit
+import "std/io";
+import "shapes";
+import "mathx" as mx;
+import "geo/vector";
+
+struct Tally {
+  count: int32;
+  total: int64;
+  label: string;
+
+  method bump(by: int32) {
+    this.count = this.count + by;
+    this.total = this.total + (int64)by;
+  }
+}
+
+fn Tally_mean(t: Tally) -> int64 {
+  if (t.count == 0) {
+    return 0;
+  }
+  return t.total / (int64)t.count;
+}
+
+fn Tally_reset__ptr(t: Tally*) {
+  t->count = 0;
+  t->total = 0;
+}
+
+enum Mode {
+  Fast,
+  Exact(int32),
+  Idle
+}
+
+fn mode_code(m: Mode) -> int32 {
+  match (m) {
+    case Fast: { return 1; }
+    case Exact(n): { return n; }
+    case Idle: { return 0; }
+  }
+}
+
+fn larger<T>(a: T, b: T) -> T {
+  if (a > b) {
+    return a;
+  }
+
+  return b;
+}
+
+fn mix3(alpha: int32, beta: int32, gamma: int32) -> int32 {
+  return alpha * 100 + beta * 10 + gamma;
+}
+
+fn blend(base: float64, steps: int32) -> float64 {
+  var stride: float64 = base / (float64)steps;
+  var shape: Vec2 = { x: base, y: stride };
+  if (steps > 1) {
+    var stage: int32 = steps - 1;
+    var stamp: float64 = stride * (float64)stage;
+    println("{stamp}");
+
+    return stamp + shape.x;
+  }
+
+  return stride;
+}
+
+fn main() -> int32 {
+  var tally: Tally = { count: 0, total: 0, label: "ab" };
+  var tp: Tally* = &tally;
+  var pt: Vec2 = { x: 1.0, y: 2.0 };
+  var mode: Mode = Mode.Exact(3);
+  var width: float64 = mx.half(pt.x);
+  tally.bump(2);
+  println("héllo 😀 {tally.label}");
+  if (tp->count > 1) {
+    var inner: int32 = tp->count * 2;
+    tally.bump(inner);
+
+  }
+  tp->reset();
+  println("{width} {mix3(1, 2, 3)} {larger(2, 3)} {mode_code(mode)}");
+  println("{dist_sq(0.0, 0.0, 1.0, 1.0)} {blend(2.0, 4)}");
+  println("{pick_area(Pick.Empty)}");
+  return 0;
+}

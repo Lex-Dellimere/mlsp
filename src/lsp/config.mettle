@@ -1,0 +1,231 @@
+// settings from initialize: compiler, stdlib, import roots, workspace folders
+import "std/mem";
+import "mlsp/base/text";
+import "mlsp/base/vec";
+import "mlsp/sys/sys";
+
+var g_compiler: string = "";
+var g_stdlib: string = "";
+var g_stdlib_given: bool = false;
+var g_import_paths: Vec* = 0;
+var g_roots: Vec* = 0;
+
+export fn cfg_init() {
+  g_import_paths = vec_new();
+  g_roots = vec_new();
+}
+
+export fn cfg_compiler() -> string {
+  return g_compiler;
+}
+
+export fn cfg_stdlib() -> string {
+  return g_stdlib;
+}
+
+export fn cfg_stdlib_given() -> bool {
+  return g_stdlib_given;
+}
+
+export fn cfg_import_paths() -> Vec* {
+  return g_import_paths;
+}
+
+export fn cfg_roots() -> Vec* {
+  return g_roots;
+}
+
+fn str_box(s: string) -> string* {
+  var p: string* = (string*)malloc(16);
+  *p = s;
+  return p;
+}
+
+export fn cfg_add_import_path(p: string) {
+  vec_push(g_import_paths, str_box(s_dup(p)));
+}
+
+export fn cfg_add_root(given: string) {
+  if (slen(given) == 0) {
+    return;
+  }
+  var p: string = sys_norm_path(given);
+  var i: int64 = 0;
+  while (i < g_roots->len) {
+    if (sys_path_eq(*(string*)vec_get(g_roots, i), p)) {
+      s_free(p);
+      return;
+    }
+    i = i + 1;
+  }
+  vec_push(g_roots, str_box(p));
+}
+
+export fn cfg_first_root() -> string {
+  if (g_roots->len == 0) {
+    return "";
+  }
+  return *(string*)vec_get(g_roots, 0);
+}
+
+// true when path lies inside a workspace folder
+export fn cfg_in_workspace(path: string) -> bool {
+  var i: int64 = 0;
+  while (i < g_roots->len) {
+    var r: string = *(string*)vec_get(g_roots, i);
+    if (slen(path) >= slen(r) && sys_path_eq(s_sub(path, 0, slen(r)), r) &&
+        (slen(path) == slen(r) || s_at(path, slen(r)) == 47)) {
+      return true;
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+fn search_path(name: string) -> string {
+  var path: string = sys_getenv("PATH");
+  var i: int64 = 0;
+  var n: int64 = slen(path);
+  while (i <= n) {
+    var e: int64 = i;
+    while (e < n && s_at(path, e) != sys_path_list_sep()) {
+      e = e + 1;
+    }
+    if (e < 0) {
+      e = n;
+    }
+    var dir: string = s_sub(path, i, e);
+    if (slen(dir) > 0) {
+      var full: string = s_cat3(dir, "/", name);
+      if (sys_is_executable(full)) {
+        s_free(path);
+        return full;
+      }
+      s_free(full);
+    }
+    i = e + 1;
+  }
+  s_free(path);
+  return s_dup("");
+}
+
+fn dir_of(p: string) -> string {
+  var k: int64 = s_rfind_byte(p, 47);
+  if (s_rfind_byte(p, 92) > k) {
+    k = s_rfind_byte(p, 92);
+  }
+  if (k <= 0) {
+    return s_dup("/");
+  }
+  return s_dup(s_sub(p, 0, k));
+}
+
+fn stdlib_near(exe_dir: string) -> string {
+  var up: string = s_cat(exe_dir, "/../stdlib");
+  var probe: string = s_cat(up, "/std");
+  var ok: bool = sys_is_dir(probe);
+  s_free(probe);
+  if (ok) {
+    var real: string = sys_realpath(up);
+    s_free(up);
+    return real;
+  }
+  s_free(up);
+  var local: string = s_cat(exe_dir, "/stdlib");
+  probe = s_cat(local, "/std");
+  ok = sys_is_dir(probe);
+  s_free(probe);
+  if (ok) {
+    var real2: string = sys_realpath(local);
+    s_free(local);
+    return real2;
+  }
+  s_free(local);
+  return s_dup("");
+}
+
+// the compiler names its own folder in the doc line of `help stdlib`
+fn exe_dir_from_help(compiler: string) -> string {
+  var argv: Vec* = vec_new();
+  var a0: string = compiler;
+  var a1: string = "help";
+  var a2: string = "stdlib";
+  vec_push(argv, &a0);
+  vec_push(argv, &a1);
+  vec_push(argv, &a2);
+  var out: Buf* = sys_run_capture(argv, 5000);
+  vec_free(argv);
+  if (out == 0) {
+    return s_dup("");
+  }
+  var text: string = buf_view(out);
+  var k: int64 = s_find(text, "Doc: ");
+  var r: string = s_dup("");
+  if (k >= 0) {
+    var e: int64 = s_find_from(text, "/../docs/", k);
+    if (e < 0) {
+      e = s_find_from(text, "\\..\\docs\\", k);
+    }
+    if (e > k) {
+      s_free(r);
+      r = s_dup(s_sub(text, k + 5, e));
+    }
+  }
+  buf_free(out);
+  return r;
+}
+
+export fn cfg_set_compiler(given: string) {
+  var c: string = s_dup(given);
+  if (slen(c) == 0) {
+    s_free(c);
+    c = sys_getenv("METTLE");
+  }
+  if (slen(c) == 0) {
+    s_free(c);
+    c = s_dup("mettle");
+  }
+  if (s_find_byte(c, 47) < 0 && s_find_byte(c, 92) < 0) {
+    var exe: string = sys_exe_name(c);
+    var found: string = search_path(exe);
+    s_free(exe);
+    if (slen(found) > 0) {
+      s_free(c);
+      c = found;
+    } else {
+      s_free(found);
+    }
+  }
+  g_compiler = c;
+}
+
+export fn cfg_set_stdlib(given: string) {
+  if (slen(given) > 0) {
+    g_stdlib = s_dup(given);
+    g_stdlib_given = true;
+    return;
+  }
+  g_stdlib = s_dup("");
+  if (slen(g_compiler) == 0) {
+    return;
+  }
+  var real: string = sys_realpath(g_compiler);
+  if (slen(real) > 0) {
+    var dir: string = dir_of(real);
+    var found: string = stdlib_near(dir);
+    s_free(dir);
+    if (slen(found) > 0) {
+      g_stdlib = found;
+      s_free(real);
+      return;
+    }
+    s_free(found);
+  }
+  s_free(real);
+  var exe_dir: string = exe_dir_from_help(g_compiler);
+  if (slen(exe_dir) > 0) {
+    var found2: string = stdlib_near(exe_dir);
+    g_stdlib = found2;
+  }
+  s_free(exe_dir);
+}

@@ -1,0 +1,18 @@
+﻿// starts with a byte order mark
+/* a block /* nested */ comment
+   over lines */
+import "std/io";
+
+fn main() -> int32 {
+  var s: string = "a {x + 1} b {{ c {f("in {y}")} d";
+  var c: char = '\'';
+  var d: char = '{';
+  asm {
+    mov rax, 1   ; a } in a comment
+    // also { here
+  }
+  var e: float64 = 1.5 + 0..3;
+  return 0;  /* tail */
+}
+var broken: string = "no end
+var after = 'x
