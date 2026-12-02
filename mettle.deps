@@ -1,4 +1,5 @@
 # >>> mbuild: generated, edits inside this block are overwritten
+mfmt=../mfmt/src
 mlsp=./src
 mbuild=./.mbuild/api/mbuild
 # <<< mbuild

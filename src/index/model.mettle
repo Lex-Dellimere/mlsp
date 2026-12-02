@@ -1,9 +1,9 @@
 // what the indexer records about one file
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/base/lines";
-import "mlsp/index/lex";
+import "mfmt/syntax/lex";
 
 export const K_FN = 1;
 export const K_EXTERN_FN = 2;

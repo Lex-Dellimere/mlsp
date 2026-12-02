@@ -1,8 +1,8 @@
 // reads the declarations, imports and scopes of one file from its tokens
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
-import "mlsp/index/lex";
+import "mfmt/base/text";
+import "mfmt/base/vec";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 
 struct PsFrame {

@@ -1,6 +1,6 @@
 // line tables and conversion between byte offsets and lsp positions
 import "std/mem";
-import "mlsp/base/text";
+import "mfmt/base/text";
 
 export struct Lines {
   starts: int64*;

@@ -1,9 +1,9 @@
 // open documents, file uris and incremental edits
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/base/lines";
-import "mlsp/sys/sys";
+import "mfmt/sys/sys";
 
 export struct Doc {
   uri: string;

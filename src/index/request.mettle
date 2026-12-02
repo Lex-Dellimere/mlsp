@@ -1,7 +1,7 @@
 // the state of one resolve request and the records the evaluator returns
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/index/model";
 import "mlsp/index/store";
 

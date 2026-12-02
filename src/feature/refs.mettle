@@ -1,17 +1,17 @@
 // references, prepareRename and rename
 import "std/mem";
 import "std/conv";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/json/json";
 import "mlsp/lsp/config";
 import "mlsp/lsp/docs";
-import "mlsp/index/lex";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 import "mlsp/index/store";
 import "mlsp/index/resolve";
 import "mlsp/feature/common";
-import "mlsp/sys/sys";
+import "mfmt/sys/sys";
 
 struct RfJob {
   path: string;

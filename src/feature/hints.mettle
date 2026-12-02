@@ -1,12 +1,12 @@
 // inlay hints and quick fixes from the compiler's ownership records
 import "std/arena";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/base/lines";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
 import "mlsp/check/check";
-import "mlsp/index/lex";
+import "mfmt/syntax/lex";
 
 fn hn_doc(params: JNode*) -> Doc* {
   return doc_get(j_str(j_get(params, "textDocument"), "uri"));

@@ -1,11 +1,11 @@
 // document symbols, workspace symbols and folding ranges
 import "std/mem";
 import "std/conv";
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/base/lines";
 import "mlsp/json/json";
-import "mlsp/index/lex";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 import "mlsp/index/store";
 import "mlsp/feature/common";

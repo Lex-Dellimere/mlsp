@@ -1,9 +1,9 @@
 // formatting requests, answered by the mfmt library
-import "mlsp/base/text";
+import "mfmt/base/text";
 import "mlsp/base/lines";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
-import "mlsp/fmt/format";
+import "mfmt/fmt/format";
 
 fn ff_doc(params: JNode*) -> Doc* {
   return doc_get(j_str(j_get(params, "textDocument"), "uri"));

@@ -1,8 +1,8 @@
 // settings from initialize: compiler, stdlib, import roots, workspace folders
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
-import "mlsp/sys/sys";
+import "mfmt/base/text";
+import "mfmt/base/vec";
+import "mfmt/sys/sys";
 
 var g_compiler: string = "";
 var g_stdlib: string = "";

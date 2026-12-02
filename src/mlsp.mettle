@@ -1,6 +1,6 @@
 // mlsp: a language server for mettle
-import "mlsp/base/text";
-import "mlsp/sys/sys";
+import "mfmt/base/text";
+import "mfmt/sys/sys";
 import "mlsp/lsp/server";
 
 fn arg(argv: cstring*, i: int32) -> string {

@@ -1,6 +1,6 @@
 // reads the token stream: brackets, call parens, chains and literal shapes
-import "mlsp/base/text";
-import "mlsp/index/lex";
+import "mfmt/base/text";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 
 export fn rs_is_one_of(word: string, list: string) -> bool {

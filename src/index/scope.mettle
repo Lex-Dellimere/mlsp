@@ -1,7 +1,7 @@
 // finds the declaration a name refers to, in the file and in the program
-import "mlsp/base/text";
-import "mlsp/base/vec";
-import "mlsp/sys/sys";
+import "mfmt/base/text";
+import "mfmt/base/vec";
+import "mfmt/sys/sys";
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";

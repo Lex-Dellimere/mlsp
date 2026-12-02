@@ -1,7 +1,7 @@
 // json parsing into arena nodes and a streaming writer
 import "std/mem";
 import "std/arena";
-import "mlsp/base/text";
+import "mfmt/base/text";
 
 export const J_NULL = 0;
 export const J_BOOL = 1;

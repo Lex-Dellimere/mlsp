@@ -1,8 +1,8 @@
 // content-length framing over stdin and stdout
 import "std/mem";
-import "mlsp/base/text";
+import "mfmt/base/text";
 import "mlsp/json/json";
-import "mlsp/sys/sys";
+import "mfmt/sys/sys";
 
 var g_in: Buf* = 0;
 var g_out: Buf* = 0;

@@ -1,6 +1,6 @@
 // takes apart type text and binds generic parameters in it
-import "mlsp/base/text";
-import "mlsp/base/vec";
+import "mfmt/base/text";
+import "mfmt/base/vec";
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";

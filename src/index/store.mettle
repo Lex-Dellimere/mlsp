@@ -1,8 +1,8 @@
 // keeps one FileIndex per file and follows imports
 import "std/mem";
-import "mlsp/base/text";
-import "mlsp/base/vec";
-import "mlsp/sys/sys";
+import "mfmt/base/text";
+import "mfmt/base/vec";
+import "mfmt/sys/sys";
 import "mlsp/lsp/docs";
 import "mlsp/lsp/config";
 import "mlsp/index/model";

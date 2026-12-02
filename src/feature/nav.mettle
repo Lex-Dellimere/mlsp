@@ -1,8 +1,8 @@
 // go to definition, hover and highlights
-import "mlsp/base/text";
+import "mfmt/base/text";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
-import "mlsp/index/lex";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 import "mlsp/index/store";
 import "mlsp/index/resolve";

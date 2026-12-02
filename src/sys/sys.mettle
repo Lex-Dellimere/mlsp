@@ -1,3 +1,0 @@
-// picks the platform layer
-import "mlsp/sys/linux" if linux;
-import "mlsp/sys/windows" if windows;

@@ -1,7 +1,7 @@
 // works out the type of an expression, a member chain or a struct literal
-import "mlsp/base/text";
-import "mlsp/base/vec";
-import "mlsp/index/lex";
+import "mfmt/base/text";
+import "mfmt/base/vec";
+import "mfmt/syntax/lex";
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";
