@@ -32,8 +32,8 @@ folding, go to definition, hover, highlights, references, rename,
 completion, signature help, inlay hints, quick fixes and formatting.
 
 Errors and warnings come from the `mettle` compiler, which mlsp runs each
-time you stop typing and each time you save. Inlay hints show the drops and
-moves the compiler inserted, and the quick fixes are the compiler's own for
+time you stop typing and each time you save. Inlay hints show the drops
+the compiler inserted, and the quick fixes are the compiler's own for
 `@explicit` code. Formatting uses the mfmt library.
 
 mlsp finds `mettle` on your PATH. An editor can set these in
