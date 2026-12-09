@@ -36,6 +36,10 @@ time you stop typing and each time you save. Inlay hints show the drops
 the compiler inserted, and the quick fixes are the compiler's own for
 `@explicit` code. Formatting uses the mfmt library.
 
+When the check of one open file finds an error in a file it imports, mlsp
+shows the error in that imported file until a check of the importer stops
+finding it. Saving the imported file checks its open importers again.
+
 mlsp finds `mettle` on your PATH. An editor can set these in
 `initializationOptions`:
 
@@ -51,15 +55,14 @@ importPaths   extra folders to resolve imports from
 mbuild test
 ```
 
-It replays the 39 recorded editor sessions in `tests/sessions` against the
+It replays the 40 recorded editor sessions in `tests/sessions` against the
 built server.
 
 ## Windows
 
 `mbuild build -t windows` builds `mlsp.exe`. It needs a Windows `mettle.exe`
 built from the current Mettle source, named in `MBUILD_METTLE_WINDOWS`.
-Under wine, `mlsp.exe` passes the 39 sessions. It has not been run on a
-Windows machine.
+It has been run under wine and has not been run on a Windows machine.
 
 ## What doesn't work yet
 

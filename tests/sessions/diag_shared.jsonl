@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$FIX/shared","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/shared/main.mettle","languageId":"mettle","version":1,"text":"import \"lib\";\n\nstruct P {\n  a: int32;\n}\n\nfn main() -> int32 {\n  var p: P = { a: 1 };\n  var q: P = twice<P>(p);\n  return q.a;\n}\n"}}}
+{"$wait":2}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$FIX/shared/lib.mettle","languageId":"mettle","version":1,"text":"export fn twice<T>(x: T) -> T {\n  return x + x;\n}\n"}}}
+{"$wait":3}
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$FIX/shared/lib.mettle"}}}
+{"$wait":1}
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$FIX/shared/main.mettle"}}}
+{"$wait":2}
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

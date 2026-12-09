@@ -1,0 +1,11 @@
+import "lib";
+
+struct P {
+  a: int32;
+}
+
+fn main() -> int32 {
+  var p: P = { a: 1 };
+  var q: P = twice<P>(p);
+  return q.a;
+}

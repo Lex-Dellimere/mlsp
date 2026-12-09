@@ -34,6 +34,12 @@ struct Own {
   gen: int64;
 }
 
+// what the last check of root found in one file, as a json array
+struct Found {
+  path: string;
+  text: string;
+}
+
 struct Published {
   root: string;
   files: Vec*;
@@ -41,7 +47,7 @@ struct Published {
 
 var g_pending: Vec* = 0;
 var g_run: Run* = 0;
-var g_published: Map* = 0;
+var g_published: Vec* = 0;
 var g_ownership: Map* = 0;
 var g_temp_dir: string = "";
 var g_warnings: Map* = 0;
@@ -50,7 +56,7 @@ var g_sent: Map* = 0;
 fn check_init() {
   if (g_pending == 0) {
     g_pending = vec_new();
-    g_published = map_new(32);
+    g_published = vec_new();
     g_ownership = map_new(32);
     g_warnings = map_new(32);
     g_sent = map_new(32);
@@ -58,15 +64,27 @@ fn check_init() {
 }
 
 fn str_box(s: string) -> string* {
-  var p: string* = (string*)malloc(16);
+  var p: string* = (string*)must_alloc(16);
   *p = s;
   return p;
 }
 
-// queues the fast check of path in place of older ones for it
-// settle runs the full check after it even when it finds errors
+// queues the fast check of path in place of older ones for it; settle runs the full
+// check after it, and checks again the open files whose last check found errors in path
 export fn check_request(path: string, settle: bool, delay_ms: int64) {
   queue_check(path, false, settle, delay_ms);
+  if (!settle) {
+    return;
+  }
+
+  var i: int64 = 0;
+  while (i < g_published->len) {
+    var p: Published* = (Published*)vec_get(g_published, i);
+    if (!s_eq(p->root, path) && found_in(p, path) != 0) {
+      queue_check(p->root, false, settle, delay_ms);
+    }
+    i = i + 1;
+  }
 }
 
 fn queue_check(path: string, full: bool, settle: bool, delay_ms: int64) {
@@ -758,10 +776,6 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
   jw_end_obj(w);
 }
 
-export fn publish_list(path: string, items: Vec*) {
-  send_diags(path, items, false);
-}
-
 fn send_diags(path: string, items: Vec*, skip_same: bool) {
   check_init();
   var hold: Vec* = vec_new();
@@ -797,73 +811,200 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
   vec_free(hold);
 }
 
-fn publish_groups(r: Run*, groups: Vec*) {
-  var skip: bool = r->full && r->settle;
-  var prev: Published* = (Published*)map_get(g_published, r->path);
-  var files: Vec* = vec_new();
+fn published_at(root: string) -> int64 {
   var i: int64 = 0;
-  while (i < groups->len) {
-    var g: Group* = (Group*)vec_get(groups, i);
-    send_diags(g->path, g->items, skip);
-    vec_push(files, str_box(s_dup(g->path)));
+  while (i < g_published->len) {
+    var p: Published* = (Published*)vec_get(g_published, i);
+    if (s_eq(p->root, root)) {
+      return i;
+    }
     i = i + 1;
   }
+  return -1;
+}
 
-  if (prev != 0) {
-    i = 0;
-    while (i < prev->files->len) {
-      var old: string* = (string*)vec_get(prev->files, i);
-      var still: bool = false;
-      var k: int64 = 0;
-      while (k < files->len) {
-        if (s_eq(*(string*)vec_get(files, k), *old)) {
-          still = true;
-        }
-        k = k + 1;
+fn found_in(p: Published*, path: string) -> Found* {
+  var i: int64 = 0;
+  while (i < p->files->len) {
+    var f: Found* = (Found*)vec_get(p->files, i);
+    if (s_eq(f->path, path)) {
+      return f;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn add_path(paths: Vec*, path: string) {
+  var i: int64 = 0;
+  while (i < paths->len) {
+    if (s_eq(*(string*)vec_get(paths, i), path)) {
+      return;
+    }
+    i = i + 1;
+  }
+  vec_push(paths, str_box(s_dup(path)));
+}
+
+fn free_paths(paths: Vec*) {
+  var i: int64 = 0;
+  while (i < paths->len) {
+    var p: string* = (string*)vec_get(paths, i);
+    s_free(*p);
+    free(p);
+    i = i + 1;
+  }
+  vec_free(paths);
+}
+
+// frees the files of p and adds their paths to paths
+fn drop_found(p: Published*, paths: Vec*) {
+  var i: int64 = 0;
+  while (i < p->files->len) {
+    var f: Found* = (Found*)vec_get(p->files, i);
+    add_path(paths, f->path);
+    s_free(f->path);
+    s_free(f->text);
+    free(f);
+    i = i + 1;
+  }
+  vec_clear(p->files);
+}
+
+fn items_text(items: Vec*) -> string {
+  var b: Buf* = buf_new(256);
+  var w: JW = jw_new(b);
+  jw_arr(&w);
+  var i: int64 = 0;
+  while (i < items->len) {
+    jw_node(&w, (JNode*)vec_get(items, i));
+    i = i + 1;
+  }
+  jw_end_arr(&w);
+  var t: string = s_dup(buf_view(b));
+  buf_free(b);
+  return t;
+}
+
+fn add_found(a: Arena*, f: Found*, items: Vec*, seen: Vec*) {
+  var arr: JNode* = json_parse(a, f->text);
+  if (arr == 0) {
+    return;
+  }
+
+  var d: JNode* = arr->first;
+  while (d != 0) {
+    var b: Buf* = buf_new(256);
+    var w: JW = jw_new(b);
+    jw_node(&w, d);
+    var key: string = buf_view(b);
+    var dup: bool = false;
+    var i: int64 = 0;
+    while (i < seen->len) {
+      if (s_eq(*(string*)vec_get(seen, i), key)) {
+        dup = true;
       }
-
-      if (!still) {
-        send_diags(*old, 0, skip);
-      }
-
-      s_free(*old);
-      free(old);
       i = i + 1;
     }
 
-    vec_free(prev->files);
-    prev->files = files;
-  } else {
-    var np: Published* = new Published;
-    np->root = s_dup(r->path);
-    np->files = files;
-    map_put(g_published, np->root, np);
+    if (!dup) {
+      vec_push(seen, str_box(s_dup(key)));
+      vec_push(items, d);
+    }
+    buf_free(b);
+    d = d->next;
   }
 }
 
-// clears what checks of path published, as when its document closes
+// publishes for path what every open file's last check found in it
+fn publish_merged(path: string, skip_same: bool) {
+  var a: Arena* = arena_init(65536);
+  var items: Vec* = vec_new();
+  var seen: Vec* = vec_new();
+  var own: int64 = published_at(path);
+  if (own >= 0) {
+    var f: Found* = found_in((Published*)vec_get(g_published, own), path);
+    if (f != 0) {
+      add_found(a, f, items, seen);
+    }
+  }
+
+  var i: int64 = 0;
+  while (i < g_published->len) {
+    if (i != own) {
+      var f2: Found* = found_in((Published*)vec_get(g_published, i), path);
+      if (f2 != 0) {
+        add_found(a, f2, items, seen);
+      }
+    }
+    i = i + 1;
+  }
+
+  send_diags(path, items, skip_same);
+  free_paths(seen);
+  vec_free(items);
+  arena_free(a);
+}
+
+fn publish_groups(r: Run*, groups: Vec*) {
+  var at: int64 = published_at(r->path);
+  var p: Published* = 0;
+  if (at >= 0) {
+    p = (Published*)vec_get(g_published, at);
+  } else {
+    p = new Published;
+    p->root = s_dup(r->path);
+    p->files = vec_new();
+    vec_push(g_published, p);
+  }
+
+  var paths: Vec* = vec_new();
+  drop_found(p, paths);
+  var i: int64 = 0;
+  while (i < groups->len) {
+    var g: Group* = (Group*)vec_get(groups, i);
+    var f: Found* = new Found;
+    f->path = s_dup(g->path);
+    f->text = items_text(g->items);
+    vec_push(p->files, f);
+    add_path(paths, g->path);
+    i = i + 1;
+  }
+
+  i = 0;
+  while (i < paths->len) {
+    publish_merged(*(string*)vec_get(paths, i), r->full && r->settle);
+    i = i + 1;
+  }
+  free_paths(paths);
+}
+
+// drops what checks of path found, as when its document closes
 export fn check_clear(path: string) {
   check_init();
   check_forget(path);
   store_text(g_warnings, path, "[]");
 
-  var prev: Published* = (Published*)map_get(g_published, path);
-  if (prev == 0) {
+  var at: int64 = published_at(path);
+  if (at < 0) {
     return;
   }
 
+  var p: Published* = (Published*)vec_get(g_published, at);
+  var paths: Vec* = vec_new();
+  drop_found(p, paths);
+  vec_free(p->files);
+  s_free(p->root);
+  free(p);
+  vec_remove(g_published, at);
+
   var i: int64 = 0;
-  while (i < prev->files->len) {
-    var old: string* = (string*)vec_get(prev->files, i);
-    if (doc_by_path(*old) == 0 || s_eq(*old, path)) {
-      publish_list(*old, 0);
-    }
-    s_free(*old);
-    free(old);
+  while (i < paths->len) {
+    var q: string = *(string*)vec_get(paths, i);
+    publish_merged(q, !s_eq(q, path));
     i = i + 1;
   }
-
-  vec_clear(prev->files);
+  free_paths(paths);
 }
 
 export fn check_cleanup() {
