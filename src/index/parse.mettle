@@ -559,7 +559,11 @@ fn ps_params(c: PsCtx*, p0: int64, fd: Decl*, out: Vec*) -> int64 {
 fn ps_pend_add(c: PsCtx*, d: Decl*, nfr: int64, pd: int64) {
   if (c->npn == c->cappn) {
     c->cappn = c->cappn * 2 + 8;
-    c->pn = (PsPend*)realloc(c->pn, c->cappn * sizeof(PsPend));
+    var grown: PsPend* = (PsPend*)realloc(c->pn, c->cappn * sizeof(PsPend));
+    if (grown == 0) {
+      out_of_memory();
+    }
+    c->pn = grown;
   }
   c->pn[c->npn].d = d;
   c->pn[c->npn].nfr = nfr;
@@ -617,7 +621,11 @@ fn ps_is_lit(c: PsCtx*, p: int64) -> bool {
 fn ps_open_frame(c: PsCtx*, p: int64) {
   if (c->nfr == c->capfr) {
     c->capfr = c->capfr * 2 + 16;
-    c->fr = (PsFrame*)realloc(c->fr, c->capfr * sizeof(PsFrame));
+    var grown: PsFrame* = (PsFrame*)realloc(c->fr, c->capfr * sizeof(PsFrame));
+    if (grown == 0) {
+      out_of_memory();
+    }
+    c->fr = grown;
   }
 
   c->fr[c->nfr].base = c->open->len;
@@ -1393,7 +1401,7 @@ export fn idx_parse(path: string, text: string, gen: int64) -> FileIndex* {
   c.text = fi->text;
   c.tk = t->t;
   c.eof.start = slen(fi->text);
-  c.ix = (int64*)malloc((t->ncode + 1) * 8);
+  c.ix = (int64*)must_alloc((t->ncode + 1) * 8);
 
   var i: int64 = 0;
   while (i < t->ncode) {

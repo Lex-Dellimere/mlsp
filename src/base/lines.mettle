@@ -38,7 +38,11 @@ fn lines_push(l: Lines*, off: int64) {
     if (nc < 64) {
       nc = 64;
     }
-    l->starts = (int64*)realloc(l->starts, nc * 8);
+    var grown: int64* = (int64*)realloc(l->starts, nc * 8);
+    if (grown == 0) {
+      out_of_memory();
+    }
+    l->starts = grown;
     l->cap = nc;
   }
 

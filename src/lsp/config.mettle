@@ -36,7 +36,7 @@ export fn cfg_roots() -> Vec* {
 }
 
 fn str_box(s: string) -> string* {
-  var p: string* = (string*)malloc(16);
+  var p: string* = (string*)must_alloc(16);
   *p = s;
   return p;
 }
@@ -150,18 +150,25 @@ fn stdlib_near(exe_dir: string) -> string {
   return s_dup("");
 }
 
-// the compiler names its own folder in the doc line of `help stdlib`
-fn exe_dir_from_help(compiler: string) -> string {
+fn compiler_output(compiler: string, arg1: string, arg2: string) -> Buf* {
   var argv: Vec* = vec_new();
   var a0: string = compiler;
-  var a1: string = "help";
-  var a2: string = "stdlib";
+  var a1: string = arg1;
+  var a2: string = arg2;
 
   vec_push(argv, &a0);
   vec_push(argv, &a1);
-  vec_push(argv, &a2);
+  if (slen(a2) > 0) {
+    vec_push(argv, &a2);
+  }
   var out: Buf* = sys_run_capture(argv, 5000);
   vec_free(argv);
+  return out;
+}
+
+// older compilers name their folder in the doc line of `help stdlib`
+fn exe_dir_from_doc(compiler: string) -> string {
+  var out: Buf* = compiler_output(compiler, "help", "stdlib");
   if (out == 0) {
     return s_dup("");
   }
@@ -178,6 +185,33 @@ fn exe_dir_from_help(compiler: string) -> string {
     if (e > k) {
       s_free(r);
       r = s_dup(s_sub(text, k + 5, e));
+    }
+  }
+
+  buf_free(out);
+  return r;
+}
+
+// the usage line of `--help` names the binary a wrapper script runs
+fn exe_dir_from_usage(compiler: string) -> string {
+  var out: Buf* = compiler_output(compiler, "--help", "");
+  if (out == 0) {
+    return s_dup("");
+  }
+
+  var text: string = buf_view(out);
+  var k: int64 = s_find(text, "Usage: ");
+  var r: string = s_dup("");
+
+  if (k >= 0) {
+    var e: int64 = s_find_from(text, " [options]", k);
+    if (e > k + 7) {
+      var real: string = sys_realpath(s_sub(text, k + 7, e));
+      if (slen(real) > 0) {
+        s_free(r);
+        r = dir_of(real);
+      }
+      s_free(real);
     }
   }
 
@@ -237,10 +271,18 @@ export fn cfg_set_stdlib(given: string) {
   }
   s_free(real);
 
-  var exe_dir: string = exe_dir_from_help(g_compiler);
+  var exe_dir: string = exe_dir_from_doc(g_compiler);
   if (slen(exe_dir) > 0) {
-    var found2: string = stdlib_near(exe_dir);
-    g_stdlib = found2;
+    g_stdlib = stdlib_near(exe_dir);
   }
   s_free(exe_dir);
+  if (slen(g_stdlib) > 0) {
+    return;
+  }
+
+  var used: string = exe_dir_from_usage(g_compiler);
+  if (slen(used) > 0) {
+    g_stdlib = stdlib_near(used);
+  }
+  s_free(used);
 }

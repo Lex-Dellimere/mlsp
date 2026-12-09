@@ -132,7 +132,7 @@ fn take(s: Session*, msg: string, id: int64) -> bool {
       record(s, msg);
       answered = mid->num == id;
     } else if (s_eq(meth, "textDocument/publishDiagnostics")) {
-      var box: string* = (string*)malloc(16);
+      var box: string* = (string*)must_alloc(16);
       *box = s_dup(msg);
       vec_push(s->diags, box);
     }
@@ -415,7 +415,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   if (argc > 2) {
     var k: int32 = 2;
     while (k < argc) {
-      var box: string* = (string*)malloc(16);
+      var box: string* = (string*)must_alloc(16);
       *box = arg(argv, k);
       vec_push(names, box);
       k = k + 1;

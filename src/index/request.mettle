@@ -58,7 +58,7 @@ export fn rs_arena_copy(buf: Buf*) -> string {
   if (rs_arena == 0) {
     rs_arena = vec_new();
   }
-  var copy: uint8* = (uint8*)malloc(buf->len + 1);
+  var copy: uint8* = (uint8*)must_alloc(buf->len + 1);
   if (buf->len > 0) {
     memcpy(copy, buf->data, buf->len);
   }

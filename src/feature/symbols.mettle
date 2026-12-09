@@ -449,7 +449,7 @@ export fn feat_folding_range(params: JNode*, out: Buf*) -> bool {
 
   var f: SyFold;
   f.n = fi->lines.n;
-  f.last = (int64*)malloc(f.n * 8);
+  f.last = (int64*)must_alloc(f.n * 8);
   f.kind = (uint8*)calloc(f.n, 1);
   defer free(f.last);
   defer free(f.kind);
