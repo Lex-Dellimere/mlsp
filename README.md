@@ -15,8 +15,8 @@ submodule:
 ```bash
 git clone --recursive https://github.com/Lex-Dellimere/mlsp.git
 cd mlsp
-mbuild build
-cp build/linux/debug/mlsp ~/.local/bin/
+mbuild build -r
+cp build/linux/release/mlsp ~/.local/bin/
 ```
 
 In a clone made without `--recursive`, run `git submodule update --init`
@@ -71,11 +71,6 @@ Rename refuses a struct field when a struct literal that names it sits in
 an `if` or `switch` arm or in a closure, because mlsp cannot tell the
 literal's type there. A name inside such a literal has no definition or
 hover.
-
-Do not build with `mbuild build -r` on the current compiler. Its release
-mode check runs the program's file functions on made up inputs, which
-leaves stray files in the folder, and then the optimizer crashes. The debug
-build is the one to use.
 
 ## License
 

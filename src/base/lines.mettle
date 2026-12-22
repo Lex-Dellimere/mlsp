@@ -1,14 +1,12 @@
-// line tables and conversion between byte offsets and lsp positions
 import "std/mem";
 import "mfmt/base/text";
 
 export struct Lines {
   starts: int64*;
-  n: int64;
-  cap: int64;
+  count: int64;
+  capacity: int64;
 }
 
-// lsp columns count utf-8 bytes when true, utf-16 units otherwise
 var utf8_columns: bool = false;
 
 export fn lines_set_utf8(on: bool) {
@@ -21,7 +19,7 @@ export fn lines_utf8() -> bool {
 
 export fn lines_build(table: Lines*, text: string) {
   var length: int64 = (int64)text.length;
-  table->n = 0;
+  table->count = 0;
   lines_push(table, 0);
   var offset: int64 = 0;
   while (offset < length) {
@@ -34,8 +32,8 @@ export fn lines_build(table: Lines*, text: string) {
 }
 
 fn lines_push(table: Lines*, offset: int64) {
-  if (table->n == table->cap) {
-    var capacity: int64 = table->cap * 2;
+  if (table->count == table->capacity) {
+    var capacity: int64 = table->capacity * 2;
     if (capacity < 64) {
       capacity = 64;
     }
@@ -46,23 +44,23 @@ fn lines_push(table: Lines*, offset: int64) {
     }
 
     table->starts = grown;
-    table->cap = capacity;
+    table->capacity = capacity;
   }
 
-  table->starts[table->n] = offset;
-  table->n = table->n + 1;
+  table->starts[table->count] = offset;
+  table->count = table->count + 1;
 }
 
 export fn lines_free(table: Lines*) {
   free(table->starts);
   table->starts = 0;
-  table->n = 0;
-  table->cap = 0;
+  table->count = 0;
+  table->capacity = 0;
 }
 
 export fn line_of(table: Lines*, offset: int64) -> int64 {
   var low: int64 = 0;
-  var high: int64 = table->n - 1;
+  var high: int64 = table->count - 1;
   while (low < high) {
     var middle: int64 = (low + high + 1) / 2;
     if (table->starts[middle] <= offset) {
@@ -77,7 +75,7 @@ export fn line_of(table: Lines*, offset: int64) -> int64 {
 
 export fn line_end(table: Lines*, text: string, line: int64) -> int64 {
   var end: int64 = (int64)text.length;
-  if (line + 1 < table->n) {
+  if (line + 1 < table->count) {
     end = table->starts[line + 1] - 1;
   }
 
@@ -119,12 +117,12 @@ fn units_of(len: int64) -> int64 {
   return 1;
 }
 
-export fn pos_to_off(table: Lines*, text: string, line: int64, column: int64) -> int64 {
+export fn position_to_offset(table: Lines*, text: string, line: int64, column: int64) -> int64 {
   if (line < 0) {
     return 0;
   }
 
-  if (line >= table->n) {
+  if (line >= table->count) {
     return (int64)text.length;
   }
 
@@ -146,7 +144,7 @@ export fn pos_to_off(table: Lines*, text: string, line: int64, column: int64) ->
   return offset;
 }
 
-export fn off_col(table: Lines*, text: string, offset: int64, line: int64) -> int64 {
+export fn offset_to_column(table: Lines*, text: string, offset: int64, line: int64) -> int64 {
   var cursor: int64 = table->starts[line];
   var units: int64 = 0;
   while (cursor < offset) {
@@ -158,12 +156,12 @@ export fn off_col(table: Lines*, text: string, offset: int64, line: int64) -> in
   return units;
 }
 
-export struct Pos {
+export struct Position {
   line: int64;
-  ch: int64;
+  character: int64;
 }
 
-export fn off_to_pos(table: Lines*, text: string, offset: int64) -> Pos {
+export fn offset_to_position(table: Lines*, text: string, offset: int64) -> Position {
   var clamped: int64 = offset;
   if (clamped > (int64)text.length) {
     clamped = (int64)text.length;
@@ -173,8 +171,8 @@ export fn off_to_pos(table: Lines*, text: string, offset: int64) -> Pos {
     clamped = 0;
   }
 
-  var pos: Pos;
+  var pos: Position;
   pos.line = line_of(table, clamped);
-  pos.ch = off_col(table, text, clamped, pos.line);
+  pos.character = offset_to_column(table, text, clamped, pos.line);
   return pos;
 }

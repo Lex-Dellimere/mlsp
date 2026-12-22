@@ -1,4 +1,3 @@
-// finds the declaration a name refers to, in the file and in the program
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/sys/sys";
@@ -7,51 +6,51 @@ import "mlsp/index/request";
 import "mlsp/index/tokens";
 import "mlsp/index/typetext";
 
-export fn rs_is_type_decl(decl: Decl*) -> bool {
-  return decl->kind == K_STRUCT || decl->kind == K_ENUM ||
-      decl->kind == K_TYPE || decl->kind == K_TRAIT;
+export fn resolver_is_type_declaration(decl: Declaration*) -> bool {
+  return decl->kind == KIND_STRUCT || decl->kind == KIND_ENUM ||
+      decl->kind == KIND_TYPE || decl->kind == KIND_TRAIT;
 }
 
-export fn rs_is_function_decl(decl: Decl*) -> bool {
-  return decl->kind == K_FN || decl->kind == K_EXTERN_FN ||
-      decl->kind == K_METHOD || decl->kind == K_KERNEL ||
-      decl->kind == K_REWRITE;
+export fn resolver_is_function_declaration(decl: Declaration*) -> bool {
+  return decl->kind == KIND_FUNCTION || decl->kind == KIND_EXTERN_FUNCTION ||
+      decl->kind == KIND_METHOD || decl->kind == KIND_KERNEL ||
+      decl->kind == KIND_REWRITE;
 }
 
-export fn rs_name_in_file(file: FileIndex*, name: string, types_only: bool) -> Decl* {
-  var decl: Decl* = (Decl*)map_get(file->names, name);
-  if (decl != 0 && types_only && !rs_is_type_decl(decl)) {
+export fn resolver_name_in_file(file: FileIndex*, name: string, types_only: bool) -> Declaration* {
+  var decl: Declaration* = (Declaration*)map_get(file->names, name);
+  if (decl != 0 && types_only && !resolver_is_type_declaration(decl)) {
     return 0;
   }
 
   return decl;
 }
 
-fn find_name_in_program(file: FileIndex*, name: string, types_only: bool) -> Decl* {
-  var decl: Decl* = 0;
+fn find_name_in_program(file: FileIndex*, name: string, types_only: bool) -> Declaration* {
+  var decl: Declaration* = 0;
   if (file != 0) {
-    decl = rs_name_in_file(file, name, types_only);
+    decl = resolver_name_in_file(file, name, types_only);
   }
 
   var files: Vec* = 0;
   if (decl == 0) {
-    files = rs_program_files();
+    files = resolver_program_files();
   }
 
   var index: int64 = 0;
   while (files != 0 && decl == 0 && index < files->len) {
-    decl = rs_name_in_file((FileIndex*)vec_get(files, index), name, types_only);
+    decl = resolver_name_in_file((FileIndex*)vec_get(files, index), name, types_only);
     index = index + 1;
   }
 
   return decl;
 }
 
-export fn rs_file_for_path(path: string) -> FileIndex* {
-  var files: Vec* = rs_program_files();
+export fn resolver_file_for_path(path: string) -> FileIndex* {
+  var files: Vec* = resolver_program_files();
   var index: int64 = 0;
   while (index < files->len && str_length(path) > 0) {
-    if (sys_path_eq(((FileIndex*)vec_get(files, index))->path, path)) {
+    if (sys_path_equal(((FileIndex*)vec_get(files, index))->path, path)) {
       return (FileIndex*)vec_get(files, index);
     }
 
@@ -61,13 +60,13 @@ export fn rs_file_for_path(path: string) -> FileIndex* {
   return 0;
 }
 
-export fn rs_alias_module(file: FileIndex*, name: string) -> FileIndex* {
+export fn resolver_alias_module(file: FileIndex*, name: string) -> FileIndex* {
   var index: int64 = 0;
   while (file != 0 && index < file->imports->len) {
     var import_info: Import* = (Import*)vec_get(file->imports, index);
     if (str_length(import_info->alias) > 0 && str_equal(import_info->alias, name)) {
-      rs_program_files();
-      return rs_file_for_path(import_info->resolved);
+      resolver_program_files();
+      return resolver_file_for_path(import_info->resolved);
     }
 
     index = index + 1;
@@ -76,11 +75,11 @@ export fn rs_alias_module(file: FileIndex*, name: string) -> FileIndex* {
   return 0;
 }
 
-export fn rs_child_named(parent: Decl*, name: string) -> Decl* {
+export fn resolver_child_named(parent: Declaration*, name: string) -> Declaration* {
   var index: int64 = 0;
-  while (index < parent->kids->len) {
-    if (str_equal(((Decl*)vec_get(parent->kids, index))->name, name)) {
-      return (Decl*)vec_get(parent->kids, index);
+  while (index < parent->children->len) {
+    if (str_equal(((Declaration*)vec_get(parent->children, index))->name, name)) {
+      return (Declaration*)vec_get(parent->children, index);
     }
 
     index = index + 1;
@@ -89,18 +88,18 @@ export fn rs_child_named(parent: Decl*, name: string) -> Decl* {
   return 0;
 }
 
-export fn rs_find_variant(name: string) -> Decl* {
-  var files: Vec* = rs_program_files();
+export fn resolver_find_variant(name: string) -> Declaration* {
+  var files: Vec* = resolver_program_files();
   var file_index: int64 = 0;
-  var found: Decl* = 0;
+  var found: Declaration* = 0;
 
   while (found == 0 && file_index < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, file_index);
     var decl_index: int64 = 0;
-    while (found == 0 && decl_index < file->decls->len) {
-      var decl: Decl* = (Decl*)vec_get(file->decls, decl_index);
-      if (decl->kind == K_ENUM) {
-        found = rs_child_named(decl, name);
+    while (found == 0 && decl_index < file->declarations->len) {
+      var decl: Declaration* = (Declaration*)vec_get(file->declarations, decl_index);
+      if (decl->kind == KIND_ENUM) {
+        found = resolver_child_named(decl, name);
       }
 
       decl_index = decl_index + 1;
@@ -112,24 +111,24 @@ export fn rs_find_variant(name: string) -> Decl* {
   return found;
 }
 
-export fn rs_resolve_type(scope_file: FileIndex*, text: string, resolved: RsResult*) {
-  resolved->text = rs_strip_pointers(text);
+export fn resolver_resolve_type(scope_file: FileIndex*, text: string, resolved: ResolveResult*) {
+  resolved->text = resolver_strip_pointers(text);
   resolved->scope_file = scope_file;
-  resolved->decl = 0;
+  resolved->declaration = 0;
 
   var steps: int64 = 0;
   while (steps < 8) {
     steps = steps + 1;
-    var head: string = rs_type_head(resolved->text);
-    var after_head: int64 = rs_after_type_head(resolved->text);
+    var head: string = resolver_type_head(resolved->text);
+    var after_head: int64 = resolver_after_type_head(resolved->text);
 
-    if (str_length(head) == 0 || rs_is_builtin_type(head)) {
+    if (str_length(head) == 0 || resolver_is_builtin_type(head)) {
       return;
     }
 
     if (after_head < str_length(resolved->text) &&
         str_char_at(resolved->text, after_head) == 46) {
-      var module: FileIndex* = rs_alias_module(resolved->scope_file, head);
+      var module: FileIndex* = resolver_alias_module(resolved->scope_file, head);
       if (module == 0) {
         return;
       }
@@ -139,28 +138,28 @@ export fn rs_resolve_type(scope_file: FileIndex*, text: string, resolved: RsResu
       continue;
     }
 
-    var decl: Decl* = find_name_in_program(resolved->scope_file, head, true);
-    if (decl == 0 || decl->kind != K_TYPE || str_length(decl->type_text) == 0) {
-      resolved->decl = decl;
+    var decl: Declaration* = find_name_in_program(resolved->scope_file, head, true);
+    if (decl == 0 || decl->kind != KIND_TYPE || str_length(decl->type_text) == 0) {
+      resolved->declaration = decl;
       return;
     }
 
-    var bindings: RsBinding;
-    rs_bind_generics(&bindings, decl, rs_generic_args(resolved->text));
-    var joined: string = rs_arena_concat(
-      rs_substitute(&bindings, decl->type_text),
-      rs_type_suffix(resolved->text)
+    var bindings: GenericBinding;
+    resolver_bind_generics(&bindings, decl, resolver_generic_arguments(resolved->text));
+    var joined: string = resolver_arena_concat(
+      resolver_substitute(&bindings, decl->type_text),
+      resolver_type_suffix(resolved->text)
     );
-    resolved->text = rs_strip_pointers(joined);
+    resolved->text = resolver_strip_pointers(joined);
     resolved->scope_file = decl->file;
   }
 }
 
-fn find_by_name_start(decls: Vec*, start: int64) -> Decl* {
+fn find_by_name_start(decls: Vec*, start: int64) -> Declaration* {
   var index: int64 = 0;
   while (index < decls->len) {
-    if (((Decl*)vec_get(decls, index))->name_start == start) {
-      return (Decl*)vec_get(decls, index);
+    if (((Declaration*)vec_get(decls, index))->name_start == start) {
+      return (Declaration*)vec_get(decls, index);
     }
 
     index = index + 1;
@@ -176,7 +175,7 @@ fn last_decl_before(decls: Vec*, offset: int64, by_body: bool) -> int64 {
 
   while (low <= high) {
     var middle: int64 = (low + high) / 2;
-    var decl: Decl* = (Decl*)vec_get(decls, middle);
+    var decl: Declaration* = (Declaration*)vec_get(decls, middle);
     var key: int64 = decl->start;
     if (by_body) {
       key = decl->body_start;
@@ -193,21 +192,21 @@ fn last_decl_before(decls: Vec*, offset: int64, by_body: bool) -> int64 {
   return found;
 }
 
-export fn rs_top_decl_at(file: FileIndex*, offset: int64) -> Decl* {
-  var found: int64 = last_decl_before(file->decls, offset, false);
-  if (found >= 0 && offset <= ((Decl*)vec_get(file->decls, found))->end) {
-    return (Decl*)vec_get(file->decls, found);
+export fn resolver_top_declaration_at(file: FileIndex*, offset: int64) -> Declaration* {
+  var found: int64 = last_decl_before(file->declarations, offset, false);
+  if (found >= 0 && offset <= ((Declaration*)vec_get(file->declarations, found))->end) {
+    return (Declaration*)vec_get(file->declarations, found);
   }
 
   return 0;
 }
 
-export fn rs_function_at(file: FileIndex*, offset: int64) -> Decl* {
-  var found: int64 = last_decl_before(file->fns, offset, true);
+export fn resolver_function_at(file: FileIndex*, offset: int64) -> Declaration* {
+  var found: int64 = last_decl_before(file->functions, offset, true);
   var tries: int64 = 0;
   while (found >= 0 && tries < 8) {
-    if (offset < ((Decl*)vec_get(file->fns, found))->body_end) {
-      return (Decl*)vec_get(file->fns, found);
+    if (offset < ((Declaration*)vec_get(file->functions, found))->body_end) {
+      return (Declaration*)vec_get(file->functions, found);
     }
 
     found = found - 1;
@@ -217,12 +216,12 @@ export fn rs_function_at(file: FileIndex*, offset: int64) -> Decl* {
   return 0;
 }
 
-export fn rs_find_nested_by_name_start(decl: Decl*, start: int64) -> Decl* {
-  if (decl->kind != K_IMPL && decl->name_start == start) {
+export fn resolver_find_nested_by_name_start(decl: Declaration*, start: int64) -> Declaration* {
+  if (decl->kind != KIND_IMPL && decl->name_start == start) {
     return decl;
   }
 
-  var found: Decl* = find_by_name_start(decl->generics, start);
+  var found: Declaration* = find_by_name_start(decl->generics, start);
   if (found == 0) {
     found = find_by_name_start(decl->params, start);
   }
@@ -232,10 +231,10 @@ export fn rs_find_nested_by_name_start(decl: Decl*, start: int64) -> Decl* {
   }
 
   var index: int64 = 0;
-  while (found == 0 && index < decl->kids->len) {
-    var child: Decl* = (Decl*)vec_get(decl->kids, index);
+  while (found == 0 && index < decl->children->len) {
+    var child: Declaration* = (Declaration*)vec_get(decl->children, index);
     if (child->start <= start && start <= child->end) {
-      found = rs_find_nested_by_name_start(child, start);
+      found = resolver_find_nested_by_name_start(child, start);
     }
 
     index = index + 1;
@@ -244,22 +243,22 @@ export fn rs_find_nested_by_name_start(decl: Decl*, start: int64) -> Decl* {
   return found;
 }
 
-export fn rs_import_list_decl(file: FileIndex*, start: int64) -> Decl* {
+export fn resolver_import_list_declaration(file: FileIndex*, start: int64) -> Declaration* {
   var index: int64 = 0;
 
   while (index < file->imports->len) {
     var import_info: Import* = (Import*)vec_get(file->imports, index);
-    var listed: Decl* = find_by_name_start(import_info->names, start);
+    var listed: Declaration* = find_by_name_start(import_info->names, start);
     var module: FileIndex* = 0;
 
     if (listed != 0) {
-      rs_program_files();
-      module = rs_file_for_path(import_info->resolved);
+      resolver_program_files();
+      module = resolver_file_for_path(import_info->resolved);
     }
 
     if (listed != 0 && module != 0 &&
-        rs_name_in_file(module, listed->name, false) != 0) {
-      return rs_name_in_file(module, listed->name, false);
+        resolver_name_in_file(module, listed->name, false) != 0) {
+      return resolver_name_in_file(module, listed->name, false);
     }
 
     if (listed != 0) {
@@ -272,9 +271,9 @@ export fn rs_import_list_decl(file: FileIndex*, start: int64) -> Decl* {
   return 0;
 }
 
-fn find_local(file: FileIndex*, name: string) -> Decl* {
-  var function_decl: Decl* = rs_function_at(file, rs_seen_from);
-  var best: Decl* = 0;
+fn find_local(file: FileIndex*, name: string) -> Declaration* {
+  var function_decl: Declaration* = resolver_function_at(file, resolver_seen_from);
+  var best: Declaration* = 0;
   var phase: int64 = 0;
 
   while (function_decl != 0 && phase < 2) {
@@ -285,12 +284,12 @@ fn find_local(file: FileIndex*, name: string) -> Decl* {
 
     var index: int64 = 0;
     while (index < decls->len) {
-      var candidate: Decl* = (Decl*)vec_get(decls, index);
-      var visible: bool = candidate->vis_start >= 0 &&
-          candidate->vis_start <= rs_seen_from &&
-          rs_seen_from < candidate->vis_end && str_equal(candidate->name, name);
+      var candidate: Declaration* = (Declaration*)vec_get(decls, index);
+      var visible: bool = candidate->visible_start >= 0 &&
+          candidate->visible_start <= resolver_seen_from &&
+          resolver_seen_from < candidate->visible_end && str_equal(candidate->name, name);
 
-      if (visible && (best == 0 || candidate->vis_start >= best->vis_start)) {
+      if (visible && (best == 0 || candidate->visible_start >= best->visible_start)) {
         best = candidate;
       }
 
@@ -303,12 +302,12 @@ fn find_local(file: FileIndex*, name: string) -> Decl* {
   return best;
 }
 
-fn visible_generic_named(decl: Decl*, name: string) -> Decl* {
+fn visible_generic_named(decl: Declaration*, name: string) -> Declaration* {
   var index: int64 = 0;
   while (decl != 0 && index < decl->generics->len) {
-    var generic: Decl* = (Decl*)vec_get(decl->generics, index);
-    var in_range: bool = generic->vis_start <= rs_seen_from &&
-        rs_seen_from <= generic->vis_end;
+    var generic: Declaration* = (Declaration*)vec_get(decl->generics, index);
+    var in_range: bool = generic->visible_start <= resolver_seen_from &&
+        resolver_seen_from <= generic->visible_end;
     if (in_range && str_equal(generic->name, name)) {
       return generic;
     }
@@ -319,36 +318,36 @@ fn visible_generic_named(decl: Decl*, name: string) -> Decl* {
   return 0;
 }
 
-fn find_generic(file: FileIndex*, name: string) -> Decl* {
-  var function_decl: Decl* = rs_function_at(file, rs_seen_from);
-  var found: Decl* = visible_generic_named(function_decl, name);
+fn find_generic(file: FileIndex*, name: string) -> Declaration* {
+  var function_decl: Declaration* = resolver_function_at(file, resolver_seen_from);
+  var found: Declaration* = visible_generic_named(function_decl, name);
   if (found == 0 && function_decl != 0) {
     found = visible_generic_named(function_decl->parent, name);
   }
 
   if (found == 0) {
-    found = visible_generic_named(rs_top_decl_at(file, rs_seen_from), name);
+    found = visible_generic_named(resolver_top_declaration_at(file, resolver_seen_from), name);
   }
 
   return found;
 }
 
-export fn rs_this_struct(file: FileIndex*) -> Decl* {
-  var function_decl: Decl* = rs_function_at(file, rs_seen_from);
-  if (function_decl != 0 && function_decl->kind == K_METHOD) {
+export fn resolver_this_struct(file: FileIndex*) -> Declaration* {
+  var function_decl: Declaration* = resolver_function_at(file, resolver_seen_from);
+  if (function_decl != 0 && function_decl->kind == KIND_METHOD) {
     return function_decl->parent;
   }
 
   return 0;
 }
 
-export fn rs_lookup_name(file: FileIndex*, token: int64) -> Decl* {
-  var word: string = rs_token_text(file, token);
-  if (rs_is_reserved_word(word)) {
+export fn resolver_lookup_name(file: FileIndex*, token: int64) -> Declaration* {
+  var word: string = resolver_token_text(file, token);
+  if (resolver_is_reserved_word(word)) {
     return 0;
   }
 
-  var decl: Decl* = find_local(file, word);
+  var decl: Declaration* = find_local(file, word);
   if (decl == 0) {
     decl = find_generic(file, word);
   }
@@ -357,14 +356,14 @@ export fn rs_lookup_name(file: FileIndex*, token: int64) -> Decl* {
     decl = find_name_in_program(file, word, false);
   }
 
-  if (decl == 0 && rs_is_word(file, rs_prev_token(file, token), "case")) {
-    decl = rs_find_variant(word);
+  if (decl == 0 && resolver_is_word(file, resolver_previous_token(file, token), "case")) {
+    decl = resolver_find_variant(word);
   }
 
   return decl;
 }
 
-fn find_type_function(head: string, name: string, suffix: string) -> Decl* {
+fn find_type_function(head: string, name: string, suffix: string) -> Declaration* {
   var key: Buf* = buf_new(str_length(head) + str_length(name) + 16);
   defer buf_free(key);
   buf_str(key, head);
@@ -372,11 +371,15 @@ fn find_type_function(head: string, name: string, suffix: string) -> Decl* {
   buf_str(key, name);
   buf_str(key, suffix);
 
-  var files: Vec* = rs_program_files();
+  var files: Vec* = resolver_program_files();
   var index: int64 = 0;
   while (index < files->len) {
-    var decl: Decl* = rs_name_in_file((FileIndex*)vec_get(files, index), buf_view(key), false);
-    if (decl != 0 && (decl->kind == K_FN || decl->kind == K_EXTERN_FN)) {
+    var decl: Declaration* = resolver_name_in_file(
+      (FileIndex*)vec_get(files, index),
+      buf_view(key),
+      false
+    );
+    if (decl != 0 && (decl->kind == KIND_FUNCTION || decl->kind == KIND_EXTERN_FUNCTION)) {
       return decl;
     }
 
@@ -386,18 +389,18 @@ fn find_type_function(head: string, name: string, suffix: string) -> Decl* {
   return 0;
 }
 
-fn find_impl_function(head: string, name: string) -> Decl* {
-  var files: Vec* = rs_program_files();
+fn find_impl_function(head: string, name: string) -> Declaration* {
+  var files: Vec* = resolver_program_files();
   var file_index: int64 = 0;
-  var found: Decl* = 0;
+  var found: Declaration* = 0;
 
   while (found == 0 && str_length(head) > 0 && file_index < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, file_index);
     var decl_index: int64 = 0;
-    while (found == 0 && decl_index < file->decls->len) {
-      var decl: Decl* = (Decl*)vec_get(file->decls, decl_index);
-      if (decl->kind == K_IMPL && str_equal(rs_type_head(decl->name), head)) {
-        found = rs_child_named(decl, name);
+    while (found == 0 && decl_index < file->declarations->len) {
+      var decl: Declaration* = (Declaration*)vec_get(file->declarations, decl_index);
+      if (decl->kind == KIND_IMPL && str_equal(resolver_type_head(decl->name), head)) {
+        found = resolver_child_named(decl, name);
       }
 
       decl_index = decl_index + 1;
@@ -409,13 +412,13 @@ fn find_impl_function(head: string, name: string) -> Decl* {
   return found;
 }
 
-fn find_method(head: string, name: string, arrow: bool) -> Decl* {
+fn find_method(head: string, name: string, arrow: bool) -> Declaration* {
   if (str_length(head) == 0) {
     return 0;
   }
 
-  var plain: Decl* = find_type_function(head, name, "");
-  var pointer_form: Decl* = find_type_function(head, name, "__ptr");
+  var plain: Declaration* = find_type_function(head, name, "");
+  var pointer_form: Declaration* = find_type_function(head, name, "__ptr");
   if (plain != 0 && !(arrow && pointer_form != 0)) {
     return plain;
   }
@@ -423,56 +426,61 @@ fn find_method(head: string, name: string, arrow: bool) -> Decl* {
   return pointer_form;
 }
 
-export fn rs_member_of_value(resolved: RsResult*, name: string, arrow: bool, member: RsResult*) {
-  var struct_decl: Decl* = resolved->decl;
-  var decl: Decl* = 0;
+export fn resolver_member_of_value(
+  resolved: ResolveResult*,
+  name: string,
+  arrow: bool,
+  member: ResolveResult*
+) {
+  var struct_decl: Declaration* = resolved->declaration;
+  var decl: Declaration* = 0;
 
-  if (rs_builtin_member(resolved, name, member)) {
+  if (resolver_builtin_member(resolved, name, member)) {
     return;
   }
 
-  if (struct_decl != 0 && struct_decl->kind == K_STRUCT) {
-    decl = rs_child_named(struct_decl, name);
+  if (struct_decl != 0 && struct_decl->kind == KIND_STRUCT) {
+    decl = resolver_child_named(struct_decl, name);
   }
 
-  if (decl != 0 && decl->kind == K_FIELD) {
-    var bindings: RsBinding;
-    rs_bind_generics(&bindings, struct_decl, rs_generic_args(resolved->text));
-    rs_set_value(member, rs_substitute(&bindings, decl->type_text), struct_decl->file);
-    member->decl = decl;
+  if (decl != 0 && decl->kind == KIND_FIELD) {
+    var bindings: GenericBinding;
+    resolver_bind_generics(&bindings, struct_decl, resolver_generic_arguments(resolved->text));
+    resolver_set_value(member, resolver_substitute(&bindings, decl->type_text), struct_decl->file);
+    member->declaration = decl;
     return;
   }
 
   if (decl == 0) {
-    decl = find_method(rs_type_head(resolved->text), name, arrow);
+    decl = find_method(resolver_type_head(resolved->text), name, arrow);
   }
 
   if (decl == 0) {
-    decl = find_impl_function(rs_type_head(resolved->text), name);
+    decl = find_impl_function(resolver_type_head(resolved->text), name);
   }
 
   if (decl != 0) {
-    rs_set_function(member, decl);
+    resolver_set_function(member, decl);
     member->receiver_text = resolved->text;
     member->scope_file = resolved->scope_file;
-    member->takes_receiver = decl->kind != K_METHOD;
+    member->takes_receiver = decl->kind != KIND_METHOD;
   }
 }
 
-export fn rs_initializer_owner(file: FileIndex*, start: int64) -> Decl* {
-  var function_decl: Decl* = rs_function_at(file, rs_token_start(file, start));
-  var top: Decl* = rs_top_decl_at(file, rs_token_start(file, start));
+export fn resolver_initializer_owner(file: FileIndex*, start: int64) -> Declaration* {
+  var function_decl: Declaration* = resolver_function_at(file, resolver_token_start(file, start));
+  var top: Declaration* = resolver_top_declaration_at(file, resolver_token_start(file, start));
   var index: int64 = 0;
 
   while (function_decl != 0 && index < function_decl->locals->len) {
-    if (((Decl*)vec_get(function_decl->locals, index))->init_t0 == start) {
-      return (Decl*)vec_get(function_decl->locals, index);
+    if (((Declaration*)vec_get(function_decl->locals, index))->init_first_token == start) {
+      return (Declaration*)vec_get(function_decl->locals, index);
     }
 
     index = index + 1;
   }
 
-  if (top != 0 && top->init_t0 == start) {
+  if (top != 0 && top->init_first_token == start) {
     return top;
   }
 

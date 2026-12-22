@@ -1,4 +1,3 @@
-// compiler runs in a child process and the diagnostics they publish
 import "std/mem";
 import "std/arena";
 import "mfmt/base/text";
@@ -29,13 +28,12 @@ struct Run {
   generation: int64;
 }
 
-struct Own {
+struct OwnershipRecord {
   text: string;
   generation: int64;
 }
 
-// what the last check of root found in one file, as a json array
-struct Found {
+struct FileFindings {
   path: string;
   text: string;
 }
@@ -69,8 +67,6 @@ fn str_box(text: string) -> string* {
   return box;
 }
 
-// queues the fast check of path in place of older ones for it; settle runs the full
-// check after it, and checks again the open files whose last check found errors in path
 export fn check_request(path: string, settle: bool, delay_ms: int64) {
   queue_check(path, false, settle, delay_ms);
   if (!settle) {
@@ -102,7 +98,6 @@ export fn check_quiet_ms() -> int64 {
   return QUIET_MS;
 }
 
-// stops any queued or running check of path
 export fn check_forget(path: string) {
   check_init();
   if (current_run != 0 && str_equal(current_run->path, path)) {
@@ -122,7 +117,6 @@ export fn check_forget(path: string) {
   }
 }
 
-// milliseconds until the next queued check is due, or -1
 export fn check_wait_ms() -> int64 {
   check_init();
   if (current_run != 0 || pending->len == 0) {
@@ -153,7 +147,6 @@ export fn check_busy() -> bool {
   return current_run != 0 || (pending != 0 && pending->len > 0);
 }
 
-// starts the next due check when nothing is running
 export fn check_tick() {
   check_init();
   if (current_run != 0) {
@@ -176,7 +169,6 @@ export fn check_tick() {
   }
 }
 
-// the child pipes to watch, as fd and events pairs
 export fn check_fds(fds: int32*, at: int64) -> int64 {
   if (current_run == 0) {
     return 0;
@@ -291,7 +283,7 @@ fn run_start(path: string, full: bool, settle: bool) {
   var extra_dir: string = "";
   var doc: Doc* = doc_by_path(path);
   if (doc != 0) {
-    run->generation = doc->gen;
+    run->generation = doc->generation;
     var text: string = doc_text(doc);
     if (!same_as_disk(path, text)) {
       var hidden: string = hidden_path(path);
@@ -317,7 +309,7 @@ fn run_start(path: string, full: bool, settle: bool) {
   }
 
   var argv: Vec* = vec_new();
-  var compiler_arg: string = cfg_compiler();
+  var compiler_arg: string = config_compiler();
   var format_flag: string = "--error-format=json";
   var ownership_flag: string = "--ownership-json";
   var output_flag: string = "-o";
@@ -334,13 +326,13 @@ fn run_start(path: string, full: bool, settle: bool) {
     vec_push(argv, &ownership_flag);
   }
 
-  var stdlib: string = cfg_stdlib();
-  if (cfg_stdlib_given()) {
+  var stdlib: string = config_stdlib();
+  if (config_stdlib_given()) {
     vec_push(argv, &stdlib_flag);
     vec_push(argv, &stdlib);
   }
 
-  var import_paths: Vec* = cfg_import_paths();
+  var import_paths: Vec* = config_import_paths();
   var index: int64 = 0;
   while (index < import_paths->len) {
     vec_push(argv, &include_flag);
@@ -355,7 +347,7 @@ fn run_start(path: string, full: bool, settle: bool) {
 
   vec_push(argv, &run->checked);
 
-  var cwd: string = cfg_first_root();
+  var cwd: string = config_first_root();
   if (str_length(cwd) == 0) {
     cwd = dir_name(path);
   }
@@ -423,17 +415,17 @@ fn group_for(groups: Vec*, path: string) -> Group* {
   return created;
 }
 
-fn map_note_files(diagnostic: JNode*, from: string, to: string) {
-  var notes: JNode* = j_get(diagnostic, "notes");
+fn map_note_files(diagnostic: JsonNode*, from: string, to: string) {
+  var notes: JsonNode* = json_get(diagnostic, "notes");
   if (notes == 0) {
     return;
   }
 
-  var note: JNode* = notes->first;
+  var note: JsonNode* = notes->first;
   while (note != 0) {
-    var file: JNode* = j_get(note, "file");
-    if (file != 0 && file->kind == J_STR && str_equal(file->s, from)) {
-      file->s = to;
+    var file: JsonNode* = json_get(note, "file");
+    if (file != 0 && file->kind == JSON_STRING && str_equal(file->text, from)) {
+      file->text = to;
     }
 
     note = note->next;
@@ -459,14 +451,14 @@ fn run_done() {
 
     var line: string = str_strip(str_substring(stderr_text, line_start, line_end));
     if (str_length(line) > 0 && str_char_at(line, 0) == 123) {
-      var diagnostic: JNode* = json_parse(arena, line);
-      if (diagnostic != 0 && j_get(diagnostic, "severity") != 0) {
-        var file: string = j_str(diagnostic, "file");
+      var diagnostic: JsonNode* = json_parse(arena, line);
+      if (diagnostic != 0 && json_get(diagnostic, "severity") != 0) {
+        var file: string = json_get_string(diagnostic, "file");
         if (str_equal(file, run->checked)) {
           file = run->path;
         }
 
-        if (str_equal(j_str(diagnostic, "severity"), "error")) {
+        if (str_equal(json_get_string(diagnostic, "severity"), "error")) {
           errors = errors + 1;
         }
 
@@ -527,37 +519,36 @@ fn store_text(table: Map*, path: string, text: string) {
 
 fn store_warnings(path: string, items: Vec*) {
   var buf: Buf* = buf_new(256);
-  var writer: JW = jw_new(buf);
-  jw_arr(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_array(&writer);
 
   var index: int64 = 0;
   while (index < items->len) {
-    var diagnostic: JNode* = (JNode*)vec_get(items, index);
-    if (!str_equal(j_str(diagnostic, "severity"), "error")) {
-      jw_node(&writer, diagnostic);
+    var diagnostic: JsonNode* = (JsonNode*)vec_get(items, index);
+    if (!str_equal(json_get_string(diagnostic, "severity"), "error")) {
+      json_write_node(&writer, diagnostic);
     }
 
     index = index + 1;
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   store_text(warnings, path, buf_view(buf));
   buf_free(buf);
 }
 
-// a clean fast check keeps the warnings the last full check found
 fn load_warnings(arena: Arena*, path: string, items: Vec*) {
   var saved: string* = (string*)map_get(warnings, path);
   if (saved == 0) {
     return;
   }
 
-  var array: JNode* = json_parse(arena, *saved);
+  var array: JsonNode* = json_parse(arena, *saved);
   if (array == 0) {
     return;
   }
 
-  var diagnostic: JNode* = array->first;
+  var diagnostic: JsonNode* = array->first;
   while (diagnostic != 0) {
     vec_push(items, diagnostic);
     diagnostic = diagnostic->next;
@@ -565,7 +556,7 @@ fn load_warnings(arena: Arena*, path: string, items: Vec*) {
 }
 
 fn store_ownership(path: string, text: string, generation: int64) {
-  var old: Own* = (Own*)map_get(ownership, path);
+  var old: OwnershipRecord* = (OwnershipRecord*)map_get(ownership, path);
   if (old != 0) {
     str_free(old->text);
     old->text = str_copy(text);
@@ -573,16 +564,15 @@ fn store_ownership(path: string, text: string, generation: int64) {
     return;
   }
 
-  var record: Own* = new Own;
+  var record: OwnershipRecord* = new OwnershipRecord;
   record->text = str_copy(text);
   record->generation = generation;
   map_put(ownership, str_copy(path), record);
 }
 
-// the last ownership record text for path, or an empty string
 export fn check_ownership(path: string) -> string {
   check_init();
-  var record: Own* = (Own*)map_get(ownership, path);
+  var record: OwnershipRecord* = (OwnershipRecord*)map_get(ownership, path);
   if (record == 0) {
     return "";
   }
@@ -590,10 +580,9 @@ export fn check_ownership(path: string) -> string {
   return record->text;
 }
 
-// the Doc.gen those records were computed from, or -1
 export fn check_ownership_gen(path: string) -> int64 {
   check_init();
-  var record: Own* = (Own*)map_get(ownership, path);
+  var record: OwnershipRecord* = (OwnershipRecord*)map_get(ownership, path);
   if (record == 0) {
     return -1;
   }
@@ -616,7 +605,6 @@ fn file_text_for(path: string, hold: Vec*) -> string {
   return buf_view(buf);
 }
 
-// the quoted name in a message, as in "Undefined function 'bumpy'"
 fn quoted_name(msg: string) -> string {
   var open_quote: int64 = str_search_byte(msg, 39);
   if (open_quote < 0) {
@@ -637,7 +625,6 @@ fn quoted_name(msg: string) -> string {
   return name;
 }
 
-// the offset of name as a whole word in text, or -1
 fn find_word(text: string, name: string) -> int64 {
   var from: int64 = 0;
   while (true) {
@@ -660,7 +647,7 @@ fn find_word(text: string, name: string) -> int64 {
 }
 
 fn write_range(
-  writer: JW*,
+  writer: JsonWriter*,
   path: string,
   line: int64,
   col: int64,
@@ -671,8 +658,8 @@ fn write_range(
   var text: string = file_text_for(path, hold);
   var table: Lines;
   table.starts = 0;
-  table.n = 0;
-  table.cap = 0;
+  table.count = 0;
+  table.capacity = 0;
   lines_build(&table, text);
 
   var line_index: int64 = line - 1;
@@ -680,8 +667,8 @@ fn write_range(
     line_index = 0;
   }
 
-  if (line_index >= table.n) {
-    line_index = table.n - 1;
+  if (line_index >= table.count) {
+    line_index = table.count - 1;
   }
 
   var line_start: int64 = table.starts[line_index];
@@ -720,39 +707,39 @@ fn write_range(
     end = str_length(text);
   }
 
-  var start_pos: Pos = off_to_pos(&table, text, offset);
-  var end_pos: Pos = off_to_pos(&table, text, end);
+  var start_pos: Position = offset_to_position(&table, text, offset);
+  var end_pos: Position = offset_to_position(&table, text, end);
   lines_free(&table);
 
-  jw_key(writer, "range");
-  jw_obj(writer);
-  jw_key(writer, "start");
-  jw_obj(writer);
-  jw_kint(writer, "line", start_pos.line);
-  jw_kint(writer, "character", start_pos.ch);
-  jw_end_obj(writer);
+  json_write_key(writer, "range");
+  json_begin_object(writer);
+  json_write_key(writer, "start");
+  json_begin_object(writer);
+  json_field_int(writer, "line", start_pos.line);
+  json_field_int(writer, "character", start_pos.character);
+  json_end_object(writer);
 
-  jw_key(writer, "end");
-  jw_obj(writer);
-  jw_kint(writer, "line", end_pos.line);
-  jw_kint(writer, "character", end_pos.ch);
-  jw_end_obj(writer);
-  jw_end_obj(writer);
+  json_write_key(writer, "end");
+  json_begin_object(writer);
+  json_field_int(writer, "line", end_pos.line);
+  json_field_int(writer, "character", end_pos.character);
+  json_end_object(writer);
+  json_end_object(writer);
 }
 
-fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
-  jw_obj(writer);
+fn write_diagnostic(writer: JsonWriter*, diagnostic: JsonNode*, path: string, hold: Vec*) {
+  json_begin_object(writer);
   write_range(
     writer,
     path,
-    j_int(diagnostic, "line", 1),
-    j_int(diagnostic, "column", 1),
-    j_int(diagnostic, "length", 1),
-    j_str(diagnostic, "message"),
+    json_get_int(diagnostic, "line", 1),
+    json_get_int(diagnostic, "column", 1),
+    json_get_int(diagnostic, "length", 1),
+    json_get_string(diagnostic, "message"),
     hold
   );
 
-  var severity: string = j_str(diagnostic, "severity");
+  var severity: string = json_get_string(diagnostic, "severity");
   var level: int64 = 3;
   if (str_equal(severity, "error")) {
     level = 1;
@@ -760,37 +747,37 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
     level = 2;
   }
 
-  jw_kint(writer, "severity", level);
+  json_field_int(writer, "severity", level);
 
-  var code: string = j_str(diagnostic, "code");
+  var code: string = json_get_string(diagnostic, "code");
   if (str_length(code) > 0) {
-    jw_kstr(writer, "code", code);
+    json_field_string(writer, "code", code);
   }
 
-  jw_kstr(writer, "source", "mettle");
+  json_field_string(writer, "source", "mettle");
 
   var msg: Buf* = buf_new(256);
-  buf_str(msg, j_str(diagnostic, "message"));
-  var label: string = j_str(diagnostic, "label");
+  buf_str(msg, json_get_string(diagnostic, "message"));
+  var label: string = json_get_string(diagnostic, "label");
   if (str_length(label) > 0) {
     buf_str(msg, "\n");
     buf_str(msg, label);
   }
 
-  var help: string = j_str(diagnostic, "help");
+  var help: string = json_get_string(diagnostic, "help");
   if (str_length(help) > 0) {
     buf_str(msg, "\nhelp: ");
     buf_str(msg, help);
   }
 
-  var notes: JNode* = j_get(diagnostic, "notes");
+  var notes: JsonNode* = json_get(diagnostic, "notes");
   var related: int64 = 0;
   if (notes != 0) {
-    var note: JNode* = notes->first;
+    var note: JsonNode* = notes->first;
     while (note != 0) {
-      if (str_length(j_str(note, "file")) == 0) {
+      if (str_length(json_get_string(note, "file")) == 0) {
         buf_str(msg, "\nnote: ");
-        buf_str(msg, j_str(note, "message"));
+        buf_str(msg, json_get_string(note, "message"));
       } else {
         related = related + 1;
       }
@@ -799,65 +786,65 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
     }
   }
 
-  jw_kstr(writer, "message", buf_view(msg));
+  json_field_string(writer, "message", buf_view(msg));
   buf_free(msg);
 
   if (related > 0) {
-    jw_key(writer, "relatedInformation");
-    jw_arr(writer);
-    var related_note: JNode* = notes->first;
+    json_write_key(writer, "relatedInformation");
+    json_begin_array(writer);
+    var related_note: JsonNode* = notes->first;
     while (related_note != 0) {
-      var note_file: string = j_str(related_note, "file");
+      var note_file: string = json_get_string(related_note, "file");
       if (str_length(note_file) > 0) {
-        jw_obj(writer);
-        jw_key(writer, "location");
-        jw_obj(writer);
+        json_begin_object(writer);
+        json_write_key(writer, "location");
+        json_begin_object(writer);
         var uri: string = path_to_uri(note_file);
-        jw_kstr(writer, "uri", uri);
+        json_field_string(writer, "uri", uri);
         str_free(uri);
         write_range(
           writer,
           note_file,
-          j_int(related_note, "line", 1),
-          j_int(related_note, "column", 1),
-          j_int(related_note, "length", 1),
-          j_str(related_note, "message"),
+          json_get_int(related_note, "line", 1),
+          json_get_int(related_note, "column", 1),
+          json_get_int(related_note, "length", 1),
+          json_get_string(related_note, "message"),
           hold
         );
-        jw_end_obj(writer);
-        jw_kstr(writer, "message", j_str(related_note, "message"));
-        jw_end_obj(writer);
+        json_end_object(writer);
+        json_field_string(writer, "message", json_get_string(related_note, "message"));
+        json_end_object(writer);
       }
 
       related_note = related_note->next;
     }
 
-    jw_end_arr(writer);
+    json_end_array(writer);
   }
 
-  jw_end_obj(writer);
+  json_end_object(writer);
 }
 
 fn send_diagnostics(path: string, items: Vec*, skip_same: bool) {
   check_init();
   var hold: Vec* = vec_new();
   var buf: Buf* = buf_new(1024);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
   var uri: string = path_to_uri(path);
-  jw_kstr(&writer, "uri", uri);
+  json_field_string(&writer, "uri", uri);
   str_free(uri);
 
-  jw_key(&writer, "diagnostics");
-  jw_arr(&writer);
+  json_write_key(&writer, "diagnostics");
+  json_begin_array(&writer);
   var index: int64 = 0;
   while (items != 0 && index < items->len) {
-    write_diagnostic(&writer, (JNode*)vec_get(items, index), path, hold);
+    write_diagnostic(&writer, (JsonNode*)vec_get(items, index), path, hold);
     index = index + 1;
   }
 
-  jw_end_arr(&writer);
-  jw_end_obj(&writer);
+  json_end_array(&writer);
+  json_end_object(&writer);
 
   var last: string* = (string*)map_get(sent, path);
   if (!skip_same || last == 0 || !str_equal(*last, buf_view(buf))) {
@@ -890,10 +877,10 @@ fn published_at(root: string) -> int64 {
   return -1;
 }
 
-fn found_in(entry: Published*, path: string) -> Found* {
+fn found_in(entry: Published*, path: string) -> FileFindings* {
   var index: int64 = 0;
   while (index < entry->files->len) {
-    var found: Found* = (Found*)vec_get(entry->files, index);
+    var found: FileFindings* = (FileFindings*)vec_get(entry->files, index);
     if (str_equal(found->path, path)) {
       return found;
     }
@@ -929,11 +916,10 @@ fn free_paths(paths: Vec*) {
   vec_free(paths);
 }
 
-// frees the files of entry and adds their paths to paths
 fn drop_found(entry: Published*, paths: Vec*) {
   var index: int64 = 0;
   while (index < entry->files->len) {
-    var found: Found* = (Found*)vec_get(entry->files, index);
+    var found: FileFindings* = (FileFindings*)vec_get(entry->files, index);
     add_path(paths, found->path);
     str_free(found->path);
     str_free(found->text);
@@ -946,31 +932,31 @@ fn drop_found(entry: Published*, paths: Vec*) {
 
 fn items_text(items: Vec*) -> string {
   var buf: Buf* = buf_new(256);
-  var writer: JW = jw_new(buf);
-  jw_arr(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_array(&writer);
   var index: int64 = 0;
   while (index < items->len) {
-    jw_node(&writer, (JNode*)vec_get(items, index));
+    json_write_node(&writer, (JsonNode*)vec_get(items, index));
     index = index + 1;
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   var text: string = str_copy(buf_view(buf));
   buf_free(buf);
   return text;
 }
 
-fn add_found(arena: Arena*, found: Found*, items: Vec*, seen: Vec*) {
-  var array: JNode* = json_parse(arena, found->text);
+fn add_found(arena: Arena*, found: FileFindings*, items: Vec*, seen: Vec*) {
+  var array: JsonNode* = json_parse(arena, found->text);
   if (array == 0) {
     return;
   }
 
-  var diagnostic: JNode* = array->first;
+  var diagnostic: JsonNode* = array->first;
   while (diagnostic != 0) {
     var buf: Buf* = buf_new(256);
-    var writer: JW = jw_new(buf);
-    jw_node(&writer, diagnostic);
+    var writer: JsonWriter = json_writer_new(buf);
+    json_write_node(&writer, diagnostic);
     var key: string = buf_view(buf);
     var duplicate: bool = false;
     var index: int64 = 0;
@@ -992,14 +978,13 @@ fn add_found(arena: Arena*, found: Found*, items: Vec*, seen: Vec*) {
   }
 }
 
-// publishes for path what every open file's last check found in it
 fn publish_merged(path: string, skip_same: bool) {
   var arena: Arena* = arena_init(65536);
   var items: Vec* = vec_new();
   var seen: Vec* = vec_new();
   var own: int64 = published_at(path);
   if (own >= 0) {
-    var found: Found* = found_in((Published*)vec_get(published, own), path);
+    var found: FileFindings* = found_in((Published*)vec_get(published, own), path);
     if (found != 0) {
       add_found(arena, found, items, seen);
     }
@@ -1008,7 +993,7 @@ fn publish_merged(path: string, skip_same: bool) {
   var index: int64 = 0;
   while (index < published->len) {
     if (index != own) {
-      var other_found: Found* = found_in((Published*)vec_get(published, index), path);
+      var other_found: FileFindings* = found_in((Published*)vec_get(published, index), path);
       if (other_found != 0) {
         add_found(arena, other_found, items, seen);
       }
@@ -1040,7 +1025,7 @@ fn publish_groups(run: Run*, groups: Vec*) {
   var index: int64 = 0;
   while (index < groups->len) {
     var group: Group* = (Group*)vec_get(groups, index);
-    var found: Found* = new Found;
+    var found: FileFindings* = new FileFindings;
     found->path = str_copy(group->path);
     found->text = items_text(group->items);
     vec_push(entry->files, found);
@@ -1057,7 +1042,6 @@ fn publish_groups(run: Run*, groups: Vec*) {
   free_paths(paths);
 }
 
-// drops what checks of path found, as when its document closes
 export fn check_clear(path: string) {
   check_init();
   check_forget(path);

@@ -1,4 +1,3 @@
-// document symbols, workspace symbols and folding ranges
 import "std/mem";
 import "std/conv";
 import "mfmt/base/text";
@@ -61,26 +60,26 @@ fn symbol_word_at(text: string, index: int64, word: string) -> bool {
          !char_is_identifier(str_char_at(text, index + word_len));
 }
 
-fn symbol_name(buf: Buf*, decl: Decl*) {
+fn symbol_name(buf: Buf*, decl: Declaration*) {
   buf_clear(buf);
-  if (decl->kind != K_IMPL) {
+  if (decl->kind != KIND_IMPL) {
     symbol_squash_spaces(buf, decl->name);
     return;
   }
 
   var start: int64 = 0;
-  while (start < str_length(decl->sig) && !symbol_word_at(decl->sig, start, "impl")) {
+  while (start < str_length(decl->signature) && !symbol_word_at(decl->signature, start, "impl")) {
     start = start + 1;
   }
 
-  if (start >= str_length(decl->sig)) {
+  if (start >= str_length(decl->signature)) {
     start = 0;
   }
 
-  symbol_squash_spaces(buf, str_substring_from(decl->sig, start));
+  symbol_squash_spaces(buf, str_substring_from(decl->signature, start));
 }
 
-fn symbol_name_range(decl: Decl*) -> SymbolRange {
+fn symbol_name_range(decl: Declaration*) -> SymbolRange {
   var range: SymbolRange;
   range.start = decl->name_start;
   range.end = decl->name_end;
@@ -92,7 +91,7 @@ fn symbol_name_range(decl: Decl*) -> SymbolRange {
   return range;
 }
 
-fn symbol_write_ranges(writer: JW*, file: FileIndex*, decl: Decl*) {
+fn symbol_write_ranges(writer: JsonWriter*, file: FileIndex*, decl: Declaration*) {
   var selection: SymbolRange = symbol_name_range(decl);
   var start: int64 = decl->start;
   var end: int64 = decl->end;
@@ -101,48 +100,48 @@ fn symbol_write_ranges(writer: JW*, file: FileIndex*, decl: Decl*) {
     end = selection.end;
   }
 
-  jw_key(writer, "range");
-  ft_range(writer, file, start, end);
-  jw_key(writer, "selectionRange");
-  ft_range(writer, file, selection.start, selection.end);
+  json_write_key(writer, "range");
+  write_range_at(writer, file, start, end);
+  json_write_key(writer, "selectionRange");
+  write_range_at(writer, file, selection.start, selection.end);
 }
 
-fn symbol_write(writer: JW*, tmp: Buf*, file: FileIndex*, decl: Decl*) {
+fn symbol_write(writer: JsonWriter*, tmp: Buf*, file: FileIndex*, decl: Declaration*) {
   symbol_name(tmp, decl);
   if (tmp->len == 0) {
     return;
   }
 
-  jw_obj(writer);
-  jw_kstr(writer, "name", buf_view(tmp));
-  if (decl->kind != K_IMPL) {
+  json_begin_object(writer);
+  json_field_string(writer, "name", buf_view(tmp));
+  if (decl->kind != KIND_IMPL) {
     buf_clear(tmp);
-    symbol_squash_spaces(tmp, decl->sig);
+    symbol_squash_spaces(tmp, decl->signature);
     if (tmp->len > 0) {
-      jw_kstr(writer, "detail", buf_view(tmp));
+      json_field_string(writer, "detail", buf_view(tmp));
     }
   }
 
-  jw_kint(writer, "kind", ft_symbol_kind(decl->kind));
+  json_field_int(writer, "kind", lsp_symbol_kind(decl->kind));
   symbol_write_ranges(writer, file, decl);
 
-  if (decl->kids != 0 && decl->kids->len > 0) {
-    jw_key(writer, "children");
-    jw_arr(writer);
+  if (decl->children != 0 && decl->children->len > 0) {
+    json_write_key(writer, "children");
+    json_begin_array(writer);
     var index: int64 = 0;
-    while (index < decl->kids->len) {
-      symbol_write(writer, tmp, file, (Decl*)vec_get(decl->kids, index));
+    while (index < decl->children->len) {
+      symbol_write(writer, tmp, file, (Declaration*)vec_get(decl->children, index));
       index = index + 1;
     }
 
-    jw_end_arr(writer);
+    json_end_array(writer);
   }
 
-  jw_end_obj(writer);
+  json_end_object(writer);
 }
 
-export fn feat_document_symbol(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_document_symbol(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     buf_str(out, "null");
     return true;
@@ -150,15 +149,15 @@ export fn feat_document_symbol(params: JNode*, out: Buf*) -> bool {
 
   var tmp: Buf* = buf_new(256);
   defer buf_free(tmp);
-  var writer: JW = jw_new(out);
-  jw_arr(&writer);
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_array(&writer);
   var index: int64 = 0;
-  while (index < file->decls->len) {
-    symbol_write(&writer, tmp, file, (Decl*)vec_get(file->decls, index));
+  while (index < file->declarations->len) {
+    symbol_write(&writer, tmp, file, (Declaration*)vec_get(file->declarations, index));
     index = index + 1;
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   return true;
 }
 
@@ -190,13 +189,12 @@ fn symbol_name_matches(name: string, query: string) -> bool {
   return false;
 }
 
-// answers the number of symbols written
 fn symbol_write_hit(
-  writer: JW*,
+  writer: JsonWriter*,
   tmp: Buf*,
   file: FileIndex*,
-  decl: Decl*,
-  parent: Decl*,
+  decl: Declaration*,
+  parent: Declaration*,
   query: string
 ) -> int64 {
   symbol_name(tmp, decl);
@@ -205,21 +203,21 @@ fn symbol_write_hit(
   }
 
   var range: SymbolRange = symbol_name_range(decl);
-  jw_obj(writer);
-  jw_kstr(writer, "name", buf_view(tmp));
-  jw_kint(writer, "kind", ft_symbol_kind(decl->kind));
-  jw_key(writer, "location");
-  ft_location(writer, file, range.start, range.end);
+  json_begin_object(writer);
+  json_field_string(writer, "name", buf_view(tmp));
+  json_field_int(writer, "kind", lsp_symbol_kind(decl->kind));
+  json_write_key(writer, "location");
+  write_location(writer, file, range.start, range.end);
   if (parent != 0) {
-    jw_kstr(writer, "containerName", parent->name);
+    json_field_string(writer, "containerName", parent->name);
   }
 
-  jw_end_obj(writer);
+  json_end_object(writer);
   return 1;
 }
 
 fn symbol_write_file_hits(
-  writer: JW*,
+  writer: JsonWriter*,
   tmp: Buf*,
   file: FileIndex*,
   query: string,
@@ -227,19 +225,20 @@ fn symbol_write_file_hits(
 ) -> int64 {
   var count: int64 = 0;
   var index: int64 = 0;
-  while (index < file->decls->len && count < room) {
-    var decl: Decl* = (Decl*)vec_get(file->decls, index);
+  while (index < file->declarations->len && count < room) {
+    var decl: Declaration* = (Declaration*)vec_get(file->declarations, index);
     count = count + symbol_write_hit(writer, tmp, file, decl, 0, query);
 
-    var kid_index: int64 = 0;
-    while ((decl->kind == K_STRUCT || decl->kind == K_ENUM) && kid_index < decl->kids->len &&
+    var child_index: int64 = 0;
+    while ((decl->kind == KIND_STRUCT || decl->kind == KIND_ENUM) &&
+           child_index < decl->children->len &&
            count < room) {
-      var kid: Decl* = (Decl*)vec_get(decl->kids, kid_index);
-      if (kid->kind == K_METHOD || kid->kind == K_VARIANT) {
-        count = count + symbol_write_hit(writer, tmp, file, kid, decl, query);
+      var child: Declaration* = (Declaration*)vec_get(decl->children, child_index);
+      if (child->kind == KIND_METHOD || child->kind == KIND_VARIANT) {
+        count = count + symbol_write_hit(writer, tmp, file, child, decl, query);
       }
 
-      kid_index = kid_index + 1;
+      child_index = child_index + 1;
     }
 
     index = index + 1;
@@ -248,22 +247,22 @@ fn symbol_write_file_hits(
   return count;
 }
 
-export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
-  var query: string = j_str(params, "query");
-  var writer: JW = jw_new(out);
-  jw_arr(&writer);
+export fn feature_workspace_symbol(params: JsonNode*, out: Buf*) -> bool {
+  var query: string = json_get_string(params, "query");
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_array(&writer);
 
   if (str_length(query) > 0) {
     var tmp: Buf* = buf_new(256);
     defer buf_free(tmp);
     var paths: Vec* = vec_new();
-    idx_workspace(paths);
+    index_workspace(paths);
     var count: int64 = 0;
     var index: int64 = 0;
 
     while (index < paths->len && count < SYMBOL_MAX_HITS) {
       var path: string = str_from_cstr((cstring)vec_get(paths, index));
-      var file: FileIndex* = idx_get(path);
+      var file: FileIndex* = index_get(path);
       if (file != 0) {
         count = count + symbol_write_file_hits(&writer, tmp, file, query, SYMBOL_MAX_HITS - count);
       }
@@ -274,11 +273,10 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
     vec_free(paths);
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   return true;
 }
 
-// keeps the longest range for each start line
 fn fold_add(folds: FoldTable*, first_line: int64, last_line: int64, kind: int32) {
   if (first_line < 0 || first_line >= folds->line_count || last_line <= first_line ||
       last_line <= folds->last_lines[first_line]) {
@@ -302,7 +300,6 @@ fn fold_first_on_line(file: FileIndex*, line: int64, offset: int64) -> bool {
   return true;
 }
 
-// 0 for braces, 1 for brackets, 2 for parentheses, below zero otherwise
 fn fold_pair_kind(byte: int32) -> int32 {
   if (byte == 123 || byte == 125) {
     return 0;
@@ -319,7 +316,6 @@ fn fold_pair_kind(byte: int32) -> int32 {
   return -1;
 }
 
-// an opener is a line number times 4 plus its kind
 fn fold_close_pair(
   folds: FoldTable*,
   file: FileIndex*,
@@ -346,7 +342,7 @@ fn fold_close_pair(
 }
 
 fn fold_add_pairs(folds: FoldTable*, file: FileIndex*) {
-  var tokens: TokenList* = file->toks;
+  var tokens: TokenList* = file->tokens;
   var stack: Vec* = vec_new();
   var depth: int64[3];
   var index: int64 = 0;
@@ -377,7 +373,7 @@ fn fold_add_pairs(folds: FoldTable*, file: FileIndex*) {
 }
 
 fn fold_add_comments(folds: FoldTable*, file: FileIndex*) {
-  var tokens: TokenList* = file->toks;
+  var tokens: TokenList* = file->tokens;
   var run_start: int64 = -1;
   var run_end: int64 = -2;
   var index: int64 = 0;
@@ -422,7 +418,7 @@ fn fold_token_at(tokens: TokenList*, offset: int64) -> int64 {
 }
 
 fn fold_import_line(file: FileIndex*, import_entry: Import*) -> int64 {
-  var tokens: TokenList* = file->toks;
+  var tokens: TokenList* = file->tokens;
   var path_index: int64 = fold_token_at(tokens, import_entry->str_start);
   var lowest: int64 = path_index - 2 * import_entry->names->len - 8;
   var index: int64 = path_index;
@@ -464,39 +460,39 @@ fn fold_add_imports(folds: FoldTable*, file: FileIndex*) {
   fold_add(folds, run_start, run_end, FOLD_KIND_IMPORTS);
 }
 
-fn fold_write(writer: JW*, folds: FoldTable*) {
-  jw_arr(writer);
+fn fold_write(writer: JsonWriter*, folds: FoldTable*) {
+  json_begin_array(writer);
   var line: int64 = 0;
   while (line < folds->line_count) {
     if (folds->last_lines[line] > line) {
-      jw_obj(writer);
-      jw_kint(writer, "startLine", line);
-      jw_kint(writer, "endLine", folds->last_lines[line]);
+      json_begin_object(writer);
+      json_field_int(writer, "startLine", line);
+      json_field_int(writer, "endLine", folds->last_lines[line]);
 
       if (folds->kinds[line] == (uint8)FOLD_KIND_COMMENT) {
-        jw_kstr(writer, "kind", "comment");
+        json_field_string(writer, "kind", "comment");
       } else if (folds->kinds[line] == (uint8)FOLD_KIND_IMPORTS) {
-        jw_kstr(writer, "kind", "imports");
+        json_field_string(writer, "kind", "imports");
       }
 
-      jw_end_obj(writer);
+      json_end_object(writer);
     }
 
     line = line + 1;
   }
 
-  jw_end_arr(writer);
+  json_end_array(writer);
 }
 
-export fn feat_folding_range(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_folding_range(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     buf_str(out, "null");
     return true;
   }
 
   var folds: FoldTable;
-  folds.line_count = file->lines.n;
+  folds.line_count = file->lines.count;
   folds.last_lines = (int64*)must_alloc(folds.line_count * 8);
   folds.kinds = (uint8*)calloc(folds.line_count, 1);
   defer free(folds.last_lines);
@@ -512,7 +508,7 @@ export fn feat_folding_range(params: JNode*, out: Buf*) -> bool {
   fold_add_comments(&folds, file);
   fold_add_imports(&folds, file);
 
-  var writer: JW = jw_new(out);
+  var writer: JsonWriter = json_writer_new(out);
   fold_write(&writer, &folds);
   return true;
 }

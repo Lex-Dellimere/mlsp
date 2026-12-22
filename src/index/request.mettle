@@ -1,48 +1,46 @@
-// the state of one resolve request and the records the evaluator returns
 import "std/mem";
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mlsp/index/model";
 import "mlsp/index/store";
 
-// a hop through a declaration costs RS_HOP_COST of RS_DEPTH_LIMIT, so at most 20 hops fit
-export const RS_NONE = 0;
-export const RS_VALUE = 1;
-export const RS_TYPE = 2;
-export const RS_MODULE = 3;
-export const RS_FUNCTION = 4;
-export const RS_DEPTH_LIMIT = 80;
-export const RS_HOP_COST = 4;
+export const RESOLVE_NONE = 0;
+export const RESOLVE_VALUE = 1;
+export const RESOLVE_TYPE = 2;
+export const RESOLVE_MODULE = 3;
+export const RESOLVE_FUNCTION = 4;
+export const RESOLVE_DEPTH_LIMIT = 80;
+export const RESOLVE_HOP_COST = 4;
 
-export struct RsResult {
+export struct ResolveResult {
   kind: int32;
   takes_receiver: bool;
   text: string;
   explicit_generics: string;
   receiver_text: string;
   scope_file: FileIndex*;
-  decl: Decl*;
+  declaration: Declaration*;
 }
 
 var root_file: FileIndex* = 0;
 var program_cache: Vec* = 0;
 var request_nesting: int64 = 0;
 var request_arena: Vec* = 0;
-export var rs_seen_from: int64 = 0;
-export var rs_depth_used: int64 = 0;
+export var resolver_seen_from: int64 = 0;
+export var resolver_depth_used: int64 = 0;
 
-export fn rs_begin_request(file: FileIndex*, offset: int64) {
+export fn resolver_begin_request(file: FileIndex*, offset: int64) {
   if (request_nesting == 0) {
     root_file = file;
     program_cache = 0;
-    rs_depth_used = 0;
+    resolver_depth_used = 0;
   }
 
-  rs_seen_from = offset;
+  resolver_seen_from = offset;
   request_nesting = request_nesting + 1;
 }
 
-export fn rs_end_request() {
+export fn resolver_end_request() {
   request_nesting = request_nesting - 1;
   if (request_nesting > 0 || request_arena == 0) {
     return;
@@ -57,7 +55,7 @@ export fn rs_end_request() {
   vec_clear(request_arena);
 }
 
-export fn rs_arena_copy(buf: Buf*) -> string {
+export fn resolver_arena_copy(buf: Buf*) -> string {
   if (request_arena == 0) {
     request_arena = vec_new();
   }
@@ -72,35 +70,35 @@ export fn rs_arena_copy(buf: Buf*) -> string {
   return str_view(copy, buf->len);
 }
 
-export fn rs_arena_concat(first: string, second: string) -> string {
+export fn resolver_arena_concat(first: string, second: string) -> string {
   var buf: Buf* = buf_new(str_length(first) + str_length(second) + 8);
   defer buf_free(buf);
   buf_str(buf, first);
   buf_str(buf, second);
-  return rs_arena_copy(buf);
+  return resolver_arena_copy(buf);
 }
 
-export fn rs_program_files() -> Vec* {
+export fn resolver_program_files() -> Vec* {
   if (program_cache == 0) {
-    program_cache = idx_program(root_file);
+    program_cache = index_program(root_file);
   }
 
   return program_cache;
 }
 
-export fn rs_clear_result(result: RsResult*) {
-  result->kind = RS_NONE;
+export fn resolver_clear_result(result: ResolveResult*) {
+  result->kind = RESOLVE_NONE;
   result->takes_receiver = false;
   result->text = "";
   result->explicit_generics = "";
   result->receiver_text = "";
   result->scope_file = 0;
-  result->decl = 0;
+  result->declaration = 0;
 }
 
-export fn rs_set_value(result: RsResult*, text: string, scope_file: FileIndex*) {
-  rs_clear_result(result);
-  result->kind = RS_VALUE;
+export fn resolver_set_value(result: ResolveResult*, text: string, scope_file: FileIndex*) {
+  resolver_clear_result(result);
+  result->kind = RESOLVE_VALUE;
   result->text = text;
   result->scope_file = scope_file;
   if (scope_file == 0) {
@@ -108,8 +106,8 @@ export fn rs_set_value(result: RsResult*, text: string, scope_file: FileIndex*) 
   }
 }
 
-export fn rs_set_function(result: RsResult*, decl: Decl*) {
-  rs_clear_result(result);
-  result->kind = RS_FUNCTION;
-  result->decl = decl;
+export fn resolver_set_function(result: ResolveResult*, decl: Declaration*) {
+  resolver_clear_result(result);
+  result->kind = RESOLVE_FUNCTION;
+  result->declaration = decl;
 }

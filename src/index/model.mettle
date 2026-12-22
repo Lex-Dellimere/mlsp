@@ -1,54 +1,52 @@
-// what the indexer records about one file
 import "std/mem";
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mlsp/base/lines";
 import "mfmt/syntax/lex";
 
-export const K_FN = 1;
-export const K_EXTERN_FN = 2;
-export const K_STRUCT = 3;
-export const K_FIELD = 4;
-export const K_METHOD = 5;
-export const K_ENUM = 6;
-export const K_VARIANT = 7;
-export const K_TRAIT = 8;
-export const K_IMPL = 9;
-export const K_CONST = 10;
-export const K_VAR = 11;
-export const K_TYPE = 12;
-export const K_REWRITE = 13;
-export const K_KERNEL = 14;
-export const K_THEOREM = 15;
-export const K_EFFECT = 16;
-export const K_EXTERN_VAR = 17;
-export const K_PARAM = 18;
-export const K_LOCAL = 19;
+export const KIND_FUNCTION = 1;
+export const KIND_EXTERN_FUNCTION = 2;
+export const KIND_STRUCT = 3;
+export const KIND_FIELD = 4;
+export const KIND_METHOD = 5;
+export const KIND_ENUM = 6;
+export const KIND_VARIANT = 7;
+export const KIND_TRAIT = 8;
+export const KIND_IMPL = 9;
+export const KIND_CONSTANT = 10;
+export const KIND_VARIABLE = 11;
+export const KIND_TYPE = 12;
+export const KIND_REWRITE = 13;
+export const KIND_KERNEL = 14;
+export const KIND_THEOREM = 15;
+export const KIND_EFFECT = 16;
+export const KIND_EXTERN_VARIABLE = 17;
+export const KIND_PARAMETER = 18;
+export const KIND_LOCAL = 19;
 
-// every string here is a view into FileIndex.text, never freed on its own
-export struct Decl {
+export struct Declaration {
   kind: int32;
   exported: bool;
   is_ptr_method: bool;
   name: string;
-  sig: string;
+  signature: string;
   type_text: string;
   owner: string;
-  mname: string;
+  method_name: string;
   start: int64;
   end: int64;
   name_start: int64;
   name_end: int64;
   doc_start: int64;
   doc_end: int64;
-  init_t0: int64;
-  init_t1: int64;
+  init_first_token: int64;
+  init_end_token: int64;
   body_start: int64;
   body_end: int64;
-  vis_start: int64;
-  vis_end: int64;
-  parent: Decl*;
-  kids: Vec*;
+  visible_start: int64;
+  visible_end: int64;
+  parent: Declaration*;
+  children: Vec*;
   params: Vec*;
   locals: Vec*;
   generics: Vec*;
@@ -68,45 +66,45 @@ export struct Import {
 export struct FileIndex {
   path: string;
   text: string;
-  toks: TokenList*;
+  tokens: TokenList*;
   lines: Lines;
-  gen: int64;
+  generation: int64;
   has_exports: bool;
-  decls: Vec*;
-  fns: Vec*;
+  declarations: Vec*;
+  functions: Vec*;
   imports: Vec*;
   names: Map*;
   all: Vec*;
 }
 
-export fn fi_new(path: string, text: string, generation: int64) -> FileIndex* {
+export fn file_index_new(path: string, text: string, generation: int64) -> FileIndex* {
   var file: FileIndex* = new FileIndex;
   file->path = str_copy(path);
   file->text = str_copy(text);
-  file->toks = lex(file->text);
+  file->tokens = lex(file->text);
   lines_build(&file->lines, file->text);
-  file->gen = generation;
+  file->generation = generation;
 
-  file->decls = vec_new();
-  file->fns = vec_new();
+  file->declarations = vec_new();
+  file->functions = vec_new();
   file->imports = vec_new();
   file->names = map_new(64);
   file->all = vec_new();
   return file;
 }
 
-export fn decl_new(file: FileIndex*, kind: int32) -> Decl* {
-  var decl: Decl* = new Decl;
+export fn declaration_new(file: FileIndex*, kind: int32) -> Declaration* {
+  var decl: Declaration* = new Declaration;
   decl->kind = kind;
   decl->file = file;
   decl->name = str_view(file->text.chars, 0);
-  decl->sig = decl->name;
+  decl->signature = decl->name;
   decl->type_text = decl->name;
   decl->owner = decl->name;
-  decl->mname = decl->name;
+  decl->method_name = decl->name;
 
-  decl->init_t0 = -1;
-  decl->init_t1 = -1;
+  decl->init_first_token = -1;
+  decl->init_end_token = -1;
   decl->body_start = -1;
   decl->body_end = -1;
 
@@ -125,22 +123,22 @@ export fn import_new(file: FileIndex*) -> Import* {
   return import_entry;
 }
 
-fn decl_free(decl: Decl*) {
-  vec_free(decl->kids);
+fn decl_free(decl: Declaration*) {
+  vec_free(decl->children);
   vec_free(decl->params);
   vec_free(decl->locals);
   vec_free(decl->generics);
   free(decl);
 }
 
-export fn fi_free(file: FileIndex*) {
+export fn file_index_free(file: FileIndex*) {
   if (file == 0) {
     return;
   }
 
   var index: int64 = 0;
   while (index < file->all->len) {
-    decl_free((Decl*)vec_get(file->all, index));
+    decl_free((Declaration*)vec_get(file->all, index));
     index = index + 1;
   }
 
@@ -155,16 +153,16 @@ export fn fi_free(file: FileIndex*) {
 
   vec_free(file->all);
   vec_free(file->imports);
-  vec_free(file->decls);
-  vec_free(file->fns);
+  vec_free(file->declarations);
+  vec_free(file->functions);
   map_free(file->names);
-  token_list_free(file->toks);
+  token_list_free(file->tokens);
   lines_free(&file->lines);
   str_free(file->path);
   str_free(file->text);
   free(file);
 }
 
-export fn decl_text(decl: Decl*, start: int64, end: int64) -> string {
+export fn declaration_text(decl: Declaration*, start: int64, end: int64) -> string {
   return str_substring(decl->file->text, start, end);
 }

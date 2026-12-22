@@ -1,4 +1,3 @@
-// what every feature needs: the file and offset of a request, json ranges
 import "mfmt/base/text";
 import "mlsp/base/lines";
 import "mlsp/json/json";
@@ -6,139 +5,137 @@ import "mlsp/lsp/docs";
 import "mlsp/index/model";
 import "mlsp/index/store";
 
-export fn ft_file(params: JNode*) -> FileIndex* {
-  var uri: string = j_str(j_get(params, "textDocument"), "uri");
+export fn request_file(params: JsonNode*) -> FileIndex* {
+  var uri: string = json_get_string(json_get(params, "textDocument"), "uri");
   var path: string = uri_to_path(uri);
   var file: FileIndex* = 0;
   if (str_length(path) > 0) {
-    file = idx_get(path);
+    file = index_get(path);
   }
 
   str_free(path);
   return file;
 }
 
-export fn ft_pos_offset(file: FileIndex*, pos: JNode*) -> int64 {
-  return pos_to_off(
+export fn position_offset(file: FileIndex*, pos: JsonNode*) -> int64 {
+  return position_to_offset(
     &file->lines,
     file->text,
-    j_int(pos, "line", 0),
-    j_int(pos, "character", 0)
+    json_get_int(pos, "line", 0),
+    json_get_int(pos, "character", 0)
   );
 }
 
-export fn ft_offset(file: FileIndex*, params: JNode*) -> int64 {
-  return ft_pos_offset(file, j_get(params, "position"));
+export fn request_offset(file: FileIndex*, params: JsonNode*) -> int64 {
+  return position_offset(file, json_get(params, "position"));
 }
 
-fn feature_write_position(writer: JW*, file: FileIndex*, key: string, offset: int64) {
-  var position: Pos = off_to_pos(&file->lines, file->text, offset);
-  jw_key(writer, key);
-  jw_obj(writer);
-  jw_kint(writer, "line", position.line);
-  jw_kint(writer, "character", position.ch);
-  jw_end_obj(writer);
+fn feature_write_position(writer: JsonWriter*, file: FileIndex*, key: string, offset: int64) {
+  var position: Position = offset_to_position(&file->lines, file->text, offset);
+  json_write_key(writer, key);
+  json_begin_object(writer);
+  json_field_int(writer, "line", position.line);
+  json_field_int(writer, "character", position.character);
+  json_end_object(writer);
 }
 
-export fn ft_range(writer: JW*, file: FileIndex*, start: int64, end: int64) {
-  jw_obj(writer);
+export fn write_range_at(writer: JsonWriter*, file: FileIndex*, start: int64, end: int64) {
+  json_begin_object(writer);
   feature_write_position(writer, file, "start", start);
   feature_write_position(writer, file, "end", end);
-  jw_end_obj(writer);
+  json_end_object(writer);
 }
 
-export fn ft_location(writer: JW*, file: FileIndex*, start: int64, end: int64) {
+export fn write_location(writer: JsonWriter*, file: FileIndex*, start: int64, end: int64) {
   var uri: string = path_to_uri(file->path);
-  jw_obj(writer);
-  jw_kstr(writer, "uri", uri);
-  jw_key(writer, "range");
-  ft_range(writer, file, start, end);
-  jw_end_obj(writer);
+  json_begin_object(writer);
+  json_field_string(writer, "uri", uri);
+  json_write_key(writer, "range");
+  write_range_at(writer, file, start, end);
+  json_end_object(writer);
   str_free(uri);
 }
 
-// lsp SymbolKind numbers
-export fn ft_symbol_kind(kind: int32) -> int64 {
-  if (kind == K_STRUCT) {
+export fn lsp_symbol_kind(kind: int32) -> int64 {
+  if (kind == KIND_STRUCT) {
     return 23;
   }
 
-  if (kind == K_FIELD) {
+  if (kind == KIND_FIELD) {
     return 8;
   }
 
-  if (kind == K_METHOD) {
+  if (kind == KIND_METHOD) {
     return 6;
   }
 
-  if (kind == K_ENUM) {
+  if (kind == KIND_ENUM) {
     return 10;
   }
 
-  if (kind == K_VARIANT) {
+  if (kind == KIND_VARIANT) {
     return 22;
   }
 
-  if (kind == K_TRAIT || kind == K_EFFECT) {
+  if (kind == KIND_TRAIT || kind == KIND_EFFECT) {
     return 11;
   }
 
-  if (kind == K_IMPL) {
+  if (kind == KIND_IMPL) {
     return 19;
   }
 
-  if (kind == K_CONST) {
+  if (kind == KIND_CONSTANT) {
     return 14;
   }
 
-  if (kind == K_VAR || kind == K_EXTERN_VAR || kind == K_PARAM ||
-      kind == K_LOCAL) {
+  if (kind == KIND_VARIABLE || kind == KIND_EXTERN_VARIABLE || kind == KIND_PARAMETER ||
+      kind == KIND_LOCAL) {
     return 13;
   }
 
-  if (kind == K_TYPE) {
+  if (kind == KIND_TYPE) {
     return 26;
   }
 
   return 12;
 }
 
-// lsp CompletionItemKind numbers
-export fn ft_item_kind(kind: int32) -> int64 {
-  if (kind == K_STRUCT) {
+export fn lsp_completion_kind(kind: int32) -> int64 {
+  if (kind == KIND_STRUCT) {
     return 22;
   }
 
-  if (kind == K_FIELD) {
+  if (kind == KIND_FIELD) {
     return 5;
   }
 
-  if (kind == K_METHOD) {
+  if (kind == KIND_METHOD) {
     return 2;
   }
 
-  if (kind == K_ENUM) {
+  if (kind == KIND_ENUM) {
     return 13;
   }
 
-  if (kind == K_VARIANT) {
+  if (kind == KIND_VARIANT) {
     return 20;
   }
 
-  if (kind == K_TRAIT || kind == K_EFFECT) {
+  if (kind == KIND_TRAIT || kind == KIND_EFFECT) {
     return 8;
   }
 
-  if (kind == K_CONST) {
+  if (kind == KIND_CONSTANT) {
     return 21;
   }
 
-  if (kind == K_VAR || kind == K_EXTERN_VAR || kind == K_PARAM ||
-      kind == K_LOCAL) {
+  if (kind == KIND_VARIABLE || kind == KIND_EXTERN_VARIABLE || kind == KIND_PARAMETER ||
+      kind == KIND_LOCAL) {
     return 6;
   }
 
-  if (kind == K_TYPE) {
+  if (kind == KIND_TYPE) {
     return 25;
   }
 

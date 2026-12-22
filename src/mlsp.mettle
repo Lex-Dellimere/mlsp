@@ -1,4 +1,3 @@
-// mlsp: a language server for mettle
 import "mfmt/base/text";
 import "mfmt/sys/sys";
 import "mlsp/lsp/server";

@@ -1,4 +1,3 @@
-// completion and signature help
 import "std/mem";
 import "mfmt/base/text";
 import "mfmt/base/vec";
@@ -30,7 +29,7 @@ struct CompletionContext {
 }
 
 struct CompletionOutput {
-  writer: JW*;
+  writer: JsonWriter*;
   seen_labels: Map*;
   owned_labels: Vec*;
   tmp: Buf*;
@@ -59,7 +58,6 @@ fn completion_squash_spaces(buf: Buf*, text: string) {
   }
 }
 
-// max counts characters, so a multibyte character is never cut
 fn completion_cut(text: string, max: int64) -> string {
   var end: int64 = 0;
   var char_count: int64 = 0;
@@ -79,37 +77,39 @@ fn completion_add(output: CompletionOutput*, label: string, kind: int64, signatu
 
   map_put(output->seen_labels, label, (rawptr)output);
   output->count = output->count + 1;
-  jw_obj(output->writer);
-  jw_kstr(output->writer, "label", label);
-  jw_kint(output->writer, "kind", kind);
+  json_begin_object(output->writer);
+  json_field_string(output->writer, "label", label);
+  json_field_int(output->writer, "kind", kind);
 
   buf_clear(output->tmp);
   completion_squash_spaces(output->tmp, signature);
   if (output->tmp->len > 0) {
-    jw_kstr(output->writer, "detail", completion_cut(buf_view(output->tmp), COMPLETION_DETAIL_MAX));
+    json_field_string(
+      output->writer,
+      "detail",
+      completion_cut(buf_view(output->tmp), COMPLETION_DETAIL_MAX)
+    );
   }
 
-  jw_end_obj(output->writer);
+  json_end_object(output->writer);
 }
 
-// owns the bytes of label until the request ends
 fn completion_add_owned(output: CompletionOutput*, label: string, kind: int64) {
   vec_push(output->owned_labels, (rawptr)label.chars);
   completion_add(output, label, kind, "");
 }
 
-// by_method_name lists a method written as a function by its method name
 fn completion_add_decls(output: CompletionOutput*, decls: Vec*, by_method_name: bool) {
   var index: int64 = 0;
   while (index < decls->len) {
-    var decl: Decl* = (Decl*)vec_get(decls, index);
+    var decl: Declaration* = (Declaration*)vec_get(decls, index);
     var label: string = decl->name;
-    if (by_method_name && str_length(decl->mname) > 0 &&
-        (decl->kind == K_FN || decl->kind == K_EXTERN_FN)) {
-      label = decl->mname;
+    if (by_method_name && str_length(decl->method_name) > 0 &&
+        (decl->kind == KIND_FUNCTION || decl->kind == KIND_EXTERN_FUNCTION)) {
+      label = decl->method_name;
     }
 
-    completion_add(output, label, ft_item_kind(decl->kind), decl->sig);
+    completion_add(output, label, lsp_completion_kind(decl->kind), decl->signature);
     index = index + 1;
   }
 }
@@ -135,12 +135,11 @@ fn completion_add_keywords(output: CompletionOutput*) {
   completion_add_words(output, "new private return struct switch this trait", kind);
   completion_add_words(output, "var where while workgroup", kind);
 
-  kind = ft_item_kind(K_TYPE);
+  kind = lsp_completion_kind(KIND_TYPE);
   completion_add_words(output, "int8 int16 int32 int64 uint8 uint16 uint32 uint64", kind);
   completion_add_words(output, "float32 float64 string bool char cstring rawptr", kind);
 }
 
-// answers -1 when no token starts before offset
 fn completion_token_before(tokens: TokenList*, offset: int64) -> int64 {
   var low: int64 = 0;
   var high: int64 = tokens->count;
@@ -170,20 +169,19 @@ fn completion_is_punctuation(file: FileIndex*, index: int64, text: string) -> bo
     return false;
   }
 
-  var token: Token* = &file->toks->items[index];
+  var token: Token* = &file->tokens->items[index];
   return token->kind == TOKEN_PUNCTUATION && str_equal(token_text(file->text, token), text);
 }
 
 fn completion_is_word(file: FileIndex*, index: int64, first: string, second: string) -> bool {
-  if (index < 0 || file->toks->items[index].kind != TOKEN_IDENTIFIER) {
+  if (index < 0 || file->tokens->items[index].kind != TOKEN_IDENTIFIER) {
     return false;
   }
 
-  var text: string = token_text(file->text, &file->toks->items[index]);
+  var text: string = token_text(file->text, &file->tokens->items[index]);
   return str_equal(text, first) || str_equal(text, second);
 }
 
-// code between string pieces counts as outside
 fn completion_inside_text(token: Token*, offset: int64) -> bool {
   var end: int64 = token->start + token->len;
   var kind: int32 = token->kind;
@@ -204,7 +202,7 @@ fn completion_inside_text(token: Token*, offset: int64) -> bool {
 }
 
 fn completion_is_return_arrow(file: FileIndex*, arrow: int64) -> bool {
-  var tokens: TokenList* = file->toks;
+  var tokens: TokenList* = file->tokens;
   var index: int64 = completion_previous_code(tokens, arrow - 1);
   var depth: int64 = 0;
   var steps: int64 = 0;
@@ -237,7 +235,7 @@ fn completion_is_return_arrow(file: FileIndex*, arrow: int64) -> bool {
 }
 
 fn completion_find_context(file: FileIndex*, offset: int64, context: CompletionContext*) {
-  var tokens: TokenList* = file->toks;
+  var tokens: TokenList* = file->tokens;
   var current: int64 = completion_token_before(tokens, offset);
   context->mode = COMPLETION_NAMES;
   context->offset = offset;
@@ -276,7 +274,7 @@ fn completion_find_context(file: FileIndex*, offset: int64, context: CompletionC
 }
 
 fn completion_is_import_alias(file: FileIndex*, dot: int64) -> bool {
-  var name_index: int64 = completion_previous_code(file->toks, dot - 1);
+  var name_index: int64 = completion_previous_code(file->tokens, dot - 1);
   var index: int64 = 0;
   while (name_index >= 0 && index < file->imports->len) {
     var alias: string = ((Import*)vec_get(file->imports, index))->alias;
@@ -336,7 +334,6 @@ fn completion_sort_names(names: Vec*, kinds: Vec*) {
   }
 }
 
-// the compiler picks the platform file in std, so an import leaves the suffix out
 fn completion_drop_platform(name: string) -> string {
   var dot: int64 = str_search_last_byte(name, 46);
   var extension: string = str_substring_from(name, dot);
@@ -353,7 +350,7 @@ fn completion_add_entry(output: CompletionOutput*, name: string, kind: int64, is
     return;
   }
 
-  if (kind == ENT_DIR) {
+  if (kind == ENTRY_DIR) {
     completion_add_owned(output, str_concat(name, "/"), COMPLETION_KIND_FOLDER);
   } else if (str_has_suffix(name, ".mettle")) {
     var stem: string = str_substring(name, 0, str_length(name) - 7);
@@ -391,7 +388,6 @@ fn completion_scan_inside(output: CompletionOutput*, base: string, relative: str
   str_free(path);
 }
 
-// an empty relative path lists the package names
 fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative: string) {
   var deps_path: string = str_concat(folder, "/mettle.deps");
   var src: Buf* = 0;
@@ -433,7 +429,6 @@ fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative
   buf_free(src);
 }
 
-// the compiler reads mettle.deps in every folder up to the root
 fn completion_add_deps(output: CompletionOutput*, path: string, relative: string) {
   var real_path: string = sys_realpath(path);
   if (str_length(real_path) == 0) {
@@ -457,7 +452,6 @@ fn completion_add_deps(output: CompletionOutput*, path: string, relative: string
   str_free(folder);
 }
 
-// the order matches the one the store tries
 fn completion_add_imports(
   file: FileIndex*,
   context: CompletionContext*,
@@ -466,7 +460,7 @@ fn completion_add_imports(
   var typed: string = str_substring(file->text, context->start, context->offset);
   var folder_end: int64 = str_search_last_byte(typed, 47) + 1;
   var relative: string = str_substring(typed, 0, folder_end);
-  var paths: Vec* = cfg_import_paths();
+  var paths: Vec* = config_import_paths();
   var index: int64 = 0;
   output->prefix = str_substring_from(typed, folder_end);
 
@@ -477,8 +471,8 @@ fn completion_add_imports(
 
   if (str_length(relative) == 0) {
     completion_add(output, "std/", COMPLETION_KIND_FOLDER, "");
-  } else if (str_has_prefix(relative, "std/") && str_length(cfg_stdlib()) > 0) {
-    completion_scan_inside(output, cfg_stdlib(), relative, true);
+  } else if (str_has_prefix(relative, "std/") && str_length(config_stdlib()) > 0) {
+    completion_scan_inside(output, config_stdlib(), relative, true);
   }
 
   completion_add_deps(output, file->path, relative);
@@ -495,8 +489,8 @@ fn completion_add_imports(
     index = index + 1;
   }
 
-  if (cfg_roots() != 0 && str_length(cfg_first_root()) > 0) {
-    completion_scan_inside(output, cfg_first_root(), relative, false);
+  if (config_roots() != 0 && str_length(config_first_root()) > 0) {
+    completion_scan_inside(output, config_first_root(), relative, false);
   }
 }
 
@@ -505,10 +499,10 @@ fn completion_fill(file: FileIndex*, context: CompletionContext*, output: Comple
   if (context->mode == COMPLETION_IMPORT) {
     completion_add_imports(file, context, output);
   } else if (context->dot_index >= 0) {
-    res_members(file, context->offset, decls);
+    resolve_members(file, context->offset, decls);
     completion_add_decls(output, decls, !completion_is_import_alias(file, context->dot_index));
   } else {
-    res_visible(file, context->offset, decls);
+    resolve_visible(file, context->offset, decls);
     completion_add_decls(output, decls, false);
     completion_add_keywords(output);
   }
@@ -516,18 +510,18 @@ fn completion_fill(file: FileIndex*, context: CompletionContext*, output: Comple
   vec_free(decls);
 }
 
-export fn feat_completion(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_completion(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     buf_str(out, "[]");
     return true;
   }
 
-  var offset: int64 = ft_offset(file, params);
+  var offset: int64 = request_offset(file, params);
   var context: CompletionContext;
   completion_find_context(file, offset, &context);
-  var writer: JW = jw_new(out);
-  jw_arr(&writer);
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_array(&writer);
 
   if (context.mode != COMPLETION_NONE) {
     var output: CompletionOutput;
@@ -550,11 +544,10 @@ export fn feat_completion(params: JNode*, out: Buf*) -> bool {
     buf_free(output.tmp);
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   return true;
 }
 
-// end is a byte offset
 fn completion_utf16_units(text: string, end: int64) -> int64 {
   var units: int64 = 0;
   var index: int64 = 0;
@@ -567,31 +560,39 @@ fn completion_utf16_units(text: string, end: int64) -> int64 {
   return units;
 }
 
-// answers where the search for the next parameter starts
-fn completion_write_parameter(writer: JW*, label: string, from: int64, text: string) -> int64 {
+fn completion_write_parameter(
+  writer: JsonWriter*,
+  label: string,
+  from: int64,
+  text: string
+) -> int64 {
   var start: int64 = str_search_from(label, text, from);
-  jw_obj(writer);
+  json_begin_object(writer);
   if (start < 0) {
-    jw_kstr(writer, "label", text);
-    jw_end_obj(writer);
+    json_field_string(writer, "label", text);
+    json_end_object(writer);
     return from;
   }
 
-  jw_key(writer, "label");
-  jw_arr(writer);
-  jw_int(writer, completion_utf16_units(label, start));
-  jw_int(writer, completion_utf16_units(label, start + str_length(text)));
-  jw_end_arr(writer);
-  jw_end_obj(writer);
+  json_write_key(writer, "label");
+  json_begin_array(writer);
+  json_write_int(writer, completion_utf16_units(label, start));
+  json_write_int(writer, completion_utf16_units(label, start + str_length(text)));
+  json_end_array(writer);
+  json_end_object(writer);
   return start + str_length(text);
 }
 
-// a variant has its payload type as the one parameter
-fn completion_write_parameters(writer: JW*, decl: Decl*, label: string, tmp: Buf*) -> int64 {
+fn completion_write_parameters(
+  writer: JsonWriter*,
+  decl: Declaration*,
+  label: string,
+  tmp: Buf*
+) -> int64 {
   var start: int64 = str_search_byte(label, 40) + 1;
   var count: int64 = 0;
 
-  if (decl->kind == K_VARIANT) {
+  if (decl->kind == KIND_VARIANT) {
     completion_squash_spaces(tmp, decl->type_text);
     if (tmp->len > 0) {
       completion_write_parameter(writer, label, start, buf_view(tmp));
@@ -603,7 +604,7 @@ fn completion_write_parameters(writer: JW*, decl: Decl*, label: string, tmp: Buf
 
   while (count < decl->params->len) {
     buf_clear(tmp);
-    completion_squash_spaces(tmp, ((Decl*)vec_get(decl->params, count))->sig);
+    completion_squash_spaces(tmp, ((Declaration*)vec_get(decl->params, count))->signature);
     start = completion_write_parameter(writer, label, start, buf_view(tmp));
     count = count + 1;
   }
@@ -611,12 +612,12 @@ fn completion_write_parameters(writer: JW*, decl: Decl*, label: string, tmp: Buf
   return count;
 }
 
-export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_signature_help(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   var arg: int64 = 0;
-  var decl: Decl* = 0;
+  var decl: Declaration* = 0;
   if (file != 0) {
-    decl = res_call_at(file, ft_offset(file, params), &arg);
+    decl = resolve_call_at(file, request_offset(file, params), &arg);
   }
 
   if (decl == 0) {
@@ -626,22 +627,22 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
 
   var label: Buf* = buf_new(256);
   var tmp: Buf* = buf_new(128);
-  var writer: JW = jw_new(out);
-  completion_squash_spaces(label, decl->sig);
+  var writer: JsonWriter = json_writer_new(out);
+  completion_squash_spaces(label, decl->signature);
 
-  jw_obj(&writer);
-  jw_key(&writer, "signatures");
-  jw_arr(&writer);
-  jw_obj(&writer);
-  jw_kstr(&writer, "label", buf_view(label));
-  jw_key(&writer, "parameters");
-  jw_arr(&writer);
+  json_begin_object(&writer);
+  json_write_key(&writer, "signatures");
+  json_begin_array(&writer);
+  json_begin_object(&writer);
+  json_field_string(&writer, "label", buf_view(label));
+  json_write_key(&writer, "parameters");
+  json_begin_array(&writer);
 
   var parameter_count: int64 = completion_write_parameters(&writer, decl, buf_view(label), tmp);
-  jw_end_arr(&writer);
-  jw_end_obj(&writer);
-  jw_end_arr(&writer);
-  jw_kint(&writer, "activeSignature", 0);
+  json_end_array(&writer);
+  json_end_object(&writer);
+  json_end_array(&writer);
+  json_field_int(&writer, "activeSignature", 0);
 
   if (arg >= parameter_count) {
     arg = parameter_count - 1;
@@ -651,8 +652,8 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
     arg = 0;
   }
 
-  jw_kint(&writer, "activeParameter", arg);
-  jw_end_obj(&writer);
+  json_field_int(&writer, "activeParameter", arg);
+  json_end_object(&writer);
 
   buf_free(label);
   buf_free(tmp);

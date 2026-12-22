@@ -1,4 +1,3 @@
-// content-length framing over stdin and stdout
 import "std/mem";
 import "mfmt/base/text";
 import "mlsp/json/json";
@@ -17,7 +16,6 @@ export fn rpc_eof() -> bool {
   return input_ended;
 }
 
-// reads what stdin has, false at end of input
 export fn rpc_fill() -> bool {
   buf_reserve(input, 65536);
   var got: int64 = sys_read(sys_stdin(), &input->data[input->len], 65536);
@@ -51,7 +49,6 @@ fn header_length(head: string) -> int64 {
   return -1;
 }
 
-// the next complete message body, copied into body, false if none yet
 export fn rpc_next(body: Buf*) -> bool {
   var all: string = buf_view(input);
   var header_end: int64 = str_search(all, "\r\n\r\n");
@@ -94,34 +91,34 @@ export fn rpc_send(body: string) {
   sys_write_all(sys_stdout(), output->data, output->len);
 }
 
-export fn rpc_respond(id: JNode*, result: string) {
+export fn rpc_respond(id: JsonNode*, result: string) {
   var buf: Buf* = buf_new((int64)result.length + 64);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
-  jw_kstr(&writer, "jsonrpc", "2.0");
-  jw_key(&writer, "id");
-  jw_node(&writer, id);
-  jw_key(&writer, "result");
-  jw_raw(&writer, result);
-  jw_end_obj(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
+  json_field_string(&writer, "jsonrpc", "2.0");
+  json_write_key(&writer, "id");
+  json_write_node(&writer, id);
+  json_write_key(&writer, "result");
+  json_write_raw(&writer, result);
+  json_end_object(&writer);
   rpc_send(buf_view(buf));
   buf_free(buf);
 }
 
-export fn rpc_error(id: JNode*, code: int64, msg: string) {
+export fn rpc_error(id: JsonNode*, code: int64, msg: string) {
   var buf: Buf* = buf_new(256);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
-  jw_kstr(&writer, "jsonrpc", "2.0");
-  jw_key(&writer, "id");
-  jw_node(&writer, id);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
+  json_field_string(&writer, "jsonrpc", "2.0");
+  json_write_key(&writer, "id");
+  json_write_node(&writer, id);
 
-  jw_key(&writer, "error");
-  jw_obj(&writer);
-  jw_kint(&writer, "code", code);
-  jw_kstr(&writer, "message", msg);
-  jw_end_obj(&writer);
-  jw_end_obj(&writer);
+  json_write_key(&writer, "error");
+  json_begin_object(&writer);
+  json_field_int(&writer, "code", code);
+  json_field_string(&writer, "message", msg);
+  json_end_object(&writer);
+  json_end_object(&writer);
 
   rpc_send(buf_view(buf));
   buf_free(buf);
@@ -129,24 +126,24 @@ export fn rpc_error(id: JNode*, code: int64, msg: string) {
 
 export fn rpc_notify(method_name: string, params: string) {
   var buf: Buf* = buf_new((int64)params.length + 64);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
-  jw_kstr(&writer, "jsonrpc", "2.0");
-  jw_kstr(&writer, "method", method_name);
-  jw_key(&writer, "params");
-  jw_raw(&writer, params);
-  jw_end_obj(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
+  json_field_string(&writer, "jsonrpc", "2.0");
+  json_field_string(&writer, "method", method_name);
+  json_write_key(&writer, "params");
+  json_write_raw(&writer, params);
+  json_end_object(&writer);
   rpc_send(buf_view(buf));
   buf_free(buf);
 }
 
 export fn rpc_log(msg: string) {
   var buf: Buf* = buf_new(256);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
-  jw_kint(&writer, "type", 4);
-  jw_kstr(&writer, "message", msg);
-  jw_end_obj(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
+  json_field_int(&writer, "type", 4);
+  json_field_string(&writer, "message", msg);
+  json_end_object(&writer);
   rpc_notify("window/logMessage", buf_view(buf));
   buf_free(buf);
 }

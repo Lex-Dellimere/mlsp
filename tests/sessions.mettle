@@ -1,4 +1,3 @@
-// replays the client sessions in tests/sessions against a built server
 import "std/mem";
 import "std/arena";
 import "std/process";
@@ -70,7 +69,6 @@ fn send(session: Session*, body: string) {
   buf_free(buf);
 }
 
-// one framed message from the server, waiting up to ms, empty when none
 fn next_message(session: Session*, timeout_ms: int64) -> string {
   var deadline: int64 = sys_now_ms() + timeout_ms;
   while (true) {
@@ -127,18 +125,17 @@ fn record(session: Session*, msg: string) {
   buf_free(buf);
 }
 
-// files a server message, true when it answers request id
 fn take(session: Session*, msg: string, id: int64) -> bool {
   var arena: Arena* = arena_init(65536);
-  var root: JNode* = json_parse(arena, msg);
+  var root: JsonNode* = json_parse(arena, msg);
   var answered: bool = false;
 
   if (root != 0) {
-    var response_id: JNode* = j_get(root, "id");
-    var method_name: string = j_str(root, "method");
+    var response_id: JsonNode* = json_get(root, "id");
+    var method_name: string = json_get_string(root, "method");
     if (response_id != 0 && str_length(method_name) == 0) {
       record(session, msg);
-      answered = response_id->num == id;
+      answered = response_id->number == id;
     } else if (str_equal(method_name, "textDocument/publishDiagnostics")) {
       var box: string* = (string*)must_alloc(16);
       *box = str_copy(msg);
@@ -201,7 +198,6 @@ fn wait_diagnostics(session: Session*, count: int64) -> bool {
   return ok;
 }
 
-// a server ending in .exe runs under wine, which shows the root as drive Z:
 fn expand_fix(text: string, fixtures: string, wine: bool) -> Buf* {
   if (!wine) {
     return replace_all(text, "$FIX", fixtures);
@@ -289,7 +285,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
       continue;
     }
 
-    var request: JNode* = json_parse(arena, line);
+    var request: JsonNode* = json_parse(arena, line);
     if (request == 0) {
       say("bad session line: ");
       say(line);
@@ -298,8 +294,8 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
       break;
     }
 
-    if (j_get(request, "$wait") != 0) {
-      if (!wait_diagnostics(&session, j_int(request, "$wait", 1))) {
+    if (json_get(request, "$wait") != 0) {
+      if (!wait_diagnostics(&session, json_get_int(request, "$wait", 1))) {
         buf_str(session.output, "timeout waiting for diagnostics\n");
         ok = false;
       }
@@ -308,9 +304,9 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
     }
 
     send(&session, line);
-    var id: JNode* = j_get(request, "id");
-    if (id != 0 && str_length(j_str(request, "method")) > 0) {
-      if (!wait_response(&session, id->num)) {
+    var id: JsonNode* = json_get(request, "id");
+    if (id != 0 && str_length(json_get_string(request, "method")) > 0) {
+      if (!wait_response(&session, id->number)) {
         buf_str(session.output, "timeout waiting for a response\n");
         ok = false;
       }

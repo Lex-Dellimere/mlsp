@@ -1,4 +1,3 @@
-// settings from initialize: compiler, stdlib, import roots, workspace folders
 import "std/mem";
 import "mfmt/base/text";
 import "mfmt/base/vec";
@@ -10,28 +9,28 @@ var stdlib_given: bool = false;
 var import_paths: Vec* = 0;
 var roots: Vec* = 0;
 
-export fn cfg_init() {
+export fn config_init() {
   import_paths = vec_new();
   roots = vec_new();
 }
 
-export fn cfg_compiler() -> string {
+export fn config_compiler() -> string {
   return compiler_path;
 }
 
-export fn cfg_stdlib() -> string {
+export fn config_stdlib() -> string {
   return stdlib_path;
 }
 
-export fn cfg_stdlib_given() -> bool {
+export fn config_stdlib_given() -> bool {
   return stdlib_given;
 }
 
-export fn cfg_import_paths() -> Vec* {
+export fn config_import_paths() -> Vec* {
   return import_paths;
 }
 
-export fn cfg_roots() -> Vec* {
+export fn config_roots() -> Vec* {
   return roots;
 }
 
@@ -41,11 +40,11 @@ fn str_box(text: string) -> string* {
   return box;
 }
 
-export fn cfg_add_import_path(path: string) {
+export fn config_add_import_path(path: string) {
   vec_push(import_paths, str_box(str_copy(path)));
 }
 
-export fn cfg_add_root(given: string) {
+export fn config_add_root(given: string) {
   if (str_length(given) == 0) {
     return;
   }
@@ -53,7 +52,7 @@ export fn cfg_add_root(given: string) {
   var path: string = sys_norm_path(given);
   var index: int64 = 0;
   while (index < roots->len) {
-    if (sys_path_eq(*(string*)vec_get(roots, index), path)) {
+    if (sys_path_equal(*(string*)vec_get(roots, index), path)) {
       str_free(path);
       return;
     }
@@ -64,7 +63,7 @@ export fn cfg_add_root(given: string) {
   vec_push(roots, str_box(path));
 }
 
-export fn cfg_first_root() -> string {
+export fn config_first_root() -> string {
   if (roots->len == 0) {
     return "";
   }
@@ -72,12 +71,12 @@ export fn cfg_first_root() -> string {
   return *(string*)vec_get(roots, 0);
 }
 
-// true when path lies inside a workspace folder
-export fn cfg_in_workspace(path: string) -> bool {
+export fn config_in_workspace(path: string) -> bool {
   var index: int64 = 0;
   while (index < roots->len) {
     var root: string = *(string*)vec_get(roots, index);
-    if (str_length(path) >= str_length(root) && sys_path_eq(str_substring(path, 0, str_length(root)), root) &&
+    if (str_length(path) >= str_length(root) &&
+        sys_path_equal(str_substring(path, 0, str_length(root)), root) &&
         (str_length(path) == str_length(root) || str_char_at(path, str_length(root)) == 47)) {
       return true;
     }
@@ -178,7 +177,6 @@ fn compiler_output(compiler: string, first_arg: string, second_arg: string) -> B
   return out;
 }
 
-// older compilers name their folder in the doc line of `help stdlib`
 fn exe_dir_from_doc(compiler: string) -> string {
   var out: Buf* = compiler_output(compiler, "help", "stdlib");
   if (out == 0) {
@@ -205,7 +203,6 @@ fn exe_dir_from_doc(compiler: string) -> string {
   return dir;
 }
 
-// the usage line of `--help` names the binary a wrapper script runs
 fn exe_dir_from_usage(compiler: string) -> string {
   var out: Buf* = compiler_output(compiler, "--help", "");
   if (out == 0) {
@@ -233,7 +230,7 @@ fn exe_dir_from_usage(compiler: string) -> string {
   return dir;
 }
 
-export fn cfg_set_compiler(given: string) {
+export fn config_set_compiler(given: string) {
   var compiler: string = str_copy(given);
   if (str_length(compiler) == 0) {
     str_free(compiler);
@@ -260,7 +257,7 @@ export fn cfg_set_compiler(given: string) {
   compiler_path = compiler;
 }
 
-export fn cfg_set_stdlib(given: string) {
+export fn config_set_stdlib(given: string) {
   if (str_length(given) > 0) {
     stdlib_path = str_copy(given);
     stdlib_given = true;

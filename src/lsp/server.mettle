@@ -1,4 +1,3 @@
-// request dispatch and the event loop
 import "std/mem";
 import "std/arena";
 import "mfmt/base/text";
@@ -24,9 +23,9 @@ fn add_root_uri(uri: string) {
   if (str_length(path) > 0) {
     var real: string = sys_realpath(path);
     if (str_length(real) > 0) {
-      cfg_add_root(real);
+      config_add_root(real);
     } else {
-      cfg_add_root(path);
+      config_add_root(path);
     }
 
     str_free(real);
@@ -35,15 +34,18 @@ fn add_root_uri(uri: string) {
   str_free(path);
 }
 
-fn want_utf8(params: JNode*) -> bool {
-  var encodings: JNode* = j_get(j_path(params, "capabilities", "general"), "positionEncodings");
-  if (encodings == 0 || encodings->kind != J_ARR) {
+fn want_utf8(params: JsonNode*) -> bool {
+  var encodings: JsonNode* = json_get(
+    json_get_nested(params, "capabilities", "general"),
+    "positionEncodings"
+  );
+  if (encodings == 0 || encodings->kind != JSON_ARRAY) {
     return false;
   }
 
-  var encoding: JNode* = encodings->first;
+  var encoding: JsonNode* = encodings->first;
   while (encoding != 0) {
-    if (encoding->kind == J_STR && str_equal(encoding->s, "utf-8")) {
+    if (encoding->kind == JSON_STRING && str_equal(encoding->text, "utf-8")) {
       return true;
     }
 
@@ -53,118 +55,118 @@ fn want_utf8(params: JNode*) -> bool {
   return false;
 }
 
-fn on_initialize(id: JNode*, params: JNode*) {
+fn on_initialize(id: JsonNode*, params: JsonNode*) {
   var utf8: bool = want_utf8(params);
   lines_set_utf8(utf8);
-  var options: JNode* = j_get(params, "initializationOptions");
-  cfg_set_compiler(j_str(options, "compiler"));
-  cfg_set_stdlib(j_str(options, "stdlib"));
+  var options: JsonNode* = json_get(params, "initializationOptions");
+  config_set_compiler(json_get_string(options, "compiler"));
+  config_set_stdlib(json_get_string(options, "stdlib"));
 
-  var paths: JNode* = j_get(options, "importPaths");
-  if (paths != 0 && paths->kind == J_ARR) {
-    var entry: JNode* = paths->first;
+  var paths: JsonNode* = json_get(options, "importPaths");
+  if (paths != 0 && paths->kind == JSON_ARRAY) {
+    var entry: JsonNode* = paths->first;
     while (entry != 0) {
-      if (entry->kind == J_STR) {
-        cfg_add_import_path(entry->s);
+      if (entry->kind == JSON_STRING) {
+        config_add_import_path(entry->text);
       }
 
       entry = entry->next;
     }
   }
 
-  var folders: JNode* = j_get(params, "workspaceFolders");
-  if (folders != 0 && folders->kind == J_ARR) {
-    var folder: JNode* = folders->first;
+  var folders: JsonNode* = json_get(params, "workspaceFolders");
+  if (folders != 0 && folders->kind == JSON_ARRAY) {
+    var folder: JsonNode* = folders->first;
     while (folder != 0) {
-      add_root_uri(j_str(folder, "uri"));
+      add_root_uri(json_get_string(folder, "uri"));
       folder = folder->next;
     }
   }
 
-  if (str_length(j_str(params, "rootUri")) > 0) {
-    add_root_uri(j_str(params, "rootUri"));
-  } else if (str_length(j_str(params, "rootPath")) > 0) {
-    cfg_add_root(j_str(params, "rootPath"));
+  if (str_length(json_get_string(params, "rootUri")) > 0) {
+    add_root_uri(json_get_string(params, "rootUri"));
+  } else if (str_length(json_get_string(params, "rootPath")) > 0) {
+    config_add_root(json_get_string(params, "rootPath"));
   }
 
   var buf: Buf* = buf_new(1024);
-  var writer: JW = jw_new(buf);
-  jw_obj(&writer);
-  jw_key(&writer, "capabilities");
-  jw_obj(&writer);
+  var writer: JsonWriter = json_writer_new(buf);
+  json_begin_object(&writer);
+  json_write_key(&writer, "capabilities");
+  json_begin_object(&writer);
   if (utf8) {
-    jw_kstr(&writer, "positionEncoding", "utf-8");
+    json_field_string(&writer, "positionEncoding", "utf-8");
   } else {
-    jw_kstr(&writer, "positionEncoding", "utf-16");
+    json_field_string(&writer, "positionEncoding", "utf-16");
   }
 
-  jw_key(&writer, "textDocumentSync");
-  jw_obj(&writer);
-  jw_kbool(&writer, "openClose", true);
-  jw_kint(&writer, "change", 2);
-  jw_key(&writer, "save");
-  jw_obj(&writer);
-  jw_kbool(&writer, "includeText", false);
-  jw_end_obj(&writer);
-  jw_end_obj(&writer);
+  json_write_key(&writer, "textDocumentSync");
+  json_begin_object(&writer);
+  json_field_bool(&writer, "openClose", true);
+  json_field_int(&writer, "change", 2);
+  json_write_key(&writer, "save");
+  json_begin_object(&writer);
+  json_field_bool(&writer, "includeText", false);
+  json_end_object(&writer);
+  json_end_object(&writer);
   feature_capabilities(&writer);
-  jw_end_obj(&writer);
+  json_end_object(&writer);
 
-  jw_key(&writer, "serverInfo");
-  jw_obj(&writer);
-  jw_kstr(&writer, "name", "mlsp");
-  jw_kstr(&writer, "version", VERSION);
-  jw_end_obj(&writer);
-  jw_end_obj(&writer);
+  json_write_key(&writer, "serverInfo");
+  json_begin_object(&writer);
+  json_field_string(&writer, "name", "mlsp");
+  json_field_string(&writer, "version", VERSION);
+  json_end_object(&writer);
+  json_end_object(&writer);
 
   rpc_respond(id, buf_view(buf));
   buf_free(buf);
   initialized = true;
 }
 
-fn doc_of(params: JNode*) -> Doc* {
-  return doc_get(j_str(j_get(params, "textDocument"), "uri"));
+fn doc_of(params: JsonNode*) -> Doc* {
+  return doc_get(json_get_string(json_get(params, "textDocument"), "uri"));
 }
 
-fn on_did_open(params: JNode*) {
-  var text_document: JNode* = j_get(params, "textDocument");
+fn on_did_open(params: JsonNode*) {
+  var text_document: JsonNode* = json_get(params, "textDocument");
   var doc: Doc* = doc_open(
-    j_str(text_document, "uri"),
-    j_str(text_document, "text"),
-    j_int(text_document, "version", 0)
+    json_get_string(text_document, "uri"),
+    json_get_string(text_document, "text"),
+    json_get_int(text_document, "version", 0)
   );
   if (str_length(doc->path) > 0) {
     check_request(doc->path, true, 0);
   }
 }
 
-fn on_did_change(params: JNode*) {
+fn on_did_change(params: JsonNode*) {
   var doc: Doc* = doc_of(params);
   if (doc == 0) {
     return;
   }
 
-  doc->version = j_int(j_get(params, "textDocument"), "version", doc->version);
-  var changes: JNode* = j_get(params, "contentChanges");
+  doc->version = json_get_int(json_get(params, "textDocument"), "version", doc->version);
+  var changes: JsonNode* = json_get(params, "contentChanges");
   if (changes == 0) {
     return;
   }
 
-  var change: JNode* = changes->first;
+  var change: JsonNode* = changes->first;
   while (change != 0) {
-    var range: JNode* = j_get(change, "range");
+    var range: JsonNode* = json_get(change, "range");
     if (range == 0) {
-      doc_replace_all(doc, j_str(change, "text"));
+      doc_replace_all(doc, json_get_string(change, "text"));
     } else {
-      var start: JNode* = j_get(range, "start");
-      var end: JNode* = j_get(range, "end");
+      var start: JsonNode* = json_get(range, "start");
+      var end: JsonNode* = json_get(range, "end");
       doc_edit(
         doc,
-        j_int(start, "line", 0),
-        j_int(start, "character", 0),
-        j_int(end, "line", 0),
-        j_int(end, "character", 0),
-        j_str(change, "text")
+        json_get_int(start, "line", 0),
+        json_get_int(start, "character", 0),
+        json_get_int(end, "line", 0),
+        json_get_int(end, "character", 0),
+        json_get_string(change, "text")
       );
     }
 
@@ -176,15 +178,15 @@ fn on_did_change(params: JNode*) {
   }
 }
 
-fn on_did_save(params: JNode*) {
+fn on_did_save(params: JsonNode*) {
   var doc: Doc* = doc_of(params);
   if (doc == 0) {
     return;
   }
 
-  var text: JNode* = j_get(params, "text");
-  if (text != 0 && text->kind == J_STR) {
-    doc_replace_all(doc, text->s);
+  var text: JsonNode* = json_get(params, "text");
+  if (text != 0 && text->kind == JSON_STRING) {
+    doc_replace_all(doc, text->text);
   }
 
   if (str_length(doc->path) > 0) {
@@ -192,7 +194,7 @@ fn on_did_save(params: JNode*) {
   }
 }
 
-fn on_did_close(params: JNode*) {
+fn on_did_close(params: JsonNode*) {
   var doc: Doc* = doc_of(params);
   if (doc == 0) {
     return;
@@ -207,7 +209,7 @@ fn on_did_close(params: JNode*) {
   str_free(path);
 }
 
-fn on_request(id: JNode*, method_name: string, params: JNode*) {
+fn on_request(id: JsonNode*, method_name: string, params: JsonNode*) {
   if (str_equal(method_name, "initialize")) {
     on_initialize(id, params);
     return;
@@ -240,7 +242,7 @@ fn on_request(id: JNode*, method_name: string, params: JNode*) {
   buf_free(buf);
 }
 
-fn on_notification(method_name: string, params: JNode*) {
+fn on_notification(method_name: string, params: JsonNode*) {
   if (str_equal(method_name, "exit")) {
     exit_requested = true;
     if (shutting_down) {
@@ -267,16 +269,16 @@ fn on_notification(method_name: string, params: JNode*) {
 
 fn handle(body: string) {
   var arena: Arena* = arena_init(65536);
-  var msg: JNode* = json_parse(arena, body);
-  if (msg == 0 || msg->kind != J_OBJ) {
+  var msg: JsonNode* = json_parse(arena, body);
+  if (msg == 0 || msg->kind != JSON_OBJECT) {
     rpc_error(0, -32700, "parse error");
     arena_free(arena);
     return;
   }
 
-  var id: JNode* = j_get(msg, "id");
-  var method_name: string = j_str(msg, "method");
-  var params: JNode* = j_get(msg, "params");
+  var id: JsonNode* = json_get(msg, "id");
+  var method_name: string = json_get_string(msg, "method");
+  var params: JsonNode* = json_get(msg, "params");
   if (str_length(method_name) == 0) {
     arena_free(arena);
     return;
@@ -293,7 +295,7 @@ fn handle(body: string) {
 
 export fn server_run() -> int32 {
   rpc_init();
-  cfg_init();
+  config_init();
   var body: Buf* = buf_new(65536);
   var fds: int32[16];
 

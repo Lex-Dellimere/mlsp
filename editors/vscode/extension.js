@@ -1,4 +1,3 @@
-// starts mlsp for .mettle files and stops it when the editor closes
 const vscode = require('vscode');
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 

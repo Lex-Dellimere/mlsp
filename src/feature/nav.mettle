@@ -1,4 +1,3 @@
-// go to definition, hover and highlights
 import "mfmt/base/text";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
@@ -18,28 +17,28 @@ fn write_null(out: Buf*) -> bool {
   return true;
 }
 
-fn write_zero_position(writer: JW*, key: string) {
-  jw_key(writer, key);
-  jw_obj(writer);
-  jw_kint(writer, "line", 0);
-  jw_kint(writer, "character", 0);
-  jw_end_obj(writer);
+fn write_zero_position(writer: JsonWriter*, key: string) {
+  json_write_key(writer, key);
+  json_begin_object(writer);
+  json_field_int(writer, "line", 0);
+  json_field_int(writer, "character", 0);
+  json_end_object(writer);
 }
 
-fn write_file_start(writer: JW*, path: string) {
+fn write_file_start(writer: JsonWriter*, path: string) {
   var uri: string = path_to_uri(path);
-  jw_obj(writer);
-  jw_kstr(writer, "uri", uri);
-  jw_key(writer, "range");
-  jw_obj(writer);
+  json_begin_object(writer);
+  json_field_string(writer, "uri", uri);
+  json_write_key(writer, "range");
+  json_begin_object(writer);
   write_zero_position(writer, "start");
   write_zero_position(writer, "end");
-  jw_end_obj(writer);
-  jw_end_obj(writer);
+  json_end_object(writer);
+  json_end_object(writer);
   str_free(uri);
 }
 
-fn decl_name_span(decl: Decl*) -> NameSpan {
+fn decl_name_span(decl: Declaration*) -> NameSpan {
   var span: NameSpan;
   span.start = decl->name_start;
   span.end = decl->name_end;
@@ -51,26 +50,26 @@ fn decl_name_span(decl: Decl*) -> NameSpan {
   return span;
 }
 
-export fn feat_definition(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_definition(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     return write_null(out);
   }
 
-  var offset: int64 = ft_offset(file, params);
-  var import_info: Import* = res_import_at(file, offset);
+  var offset: int64 = request_offset(file, params);
+  var import_info: Import* = resolve_import_at(file, offset);
   if (import_info != 0) {
-    var path: string = idx_resolve_import(file, import_info);
+    var path: string = index_resolve_import(file, import_info);
     if (str_length(path) == 0) {
       return write_null(out);
     }
 
-    var file_writer: JW = jw_new(out);
+    var file_writer: JsonWriter = json_writer_new(out);
     write_file_start(&file_writer, path);
     return true;
   }
 
-  var decl: Decl* = res_decl_at(file, offset);
+  var decl: Declaration* = resolve_declaration_at(file, offset);
   if (decl == 0) {
     return write_null(out);
   }
@@ -80,8 +79,8 @@ export fn feat_definition(params: JNode*, out: Buf*) -> bool {
     return write_null(out);
   }
 
-  var writer: JW = jw_new(out);
-  ft_location(&writer, decl->file, span.start, span.end);
+  var writer: JsonWriter = json_writer_new(out);
+  write_location(&writer, decl->file, span.start, span.end);
   return true;
 }
 
@@ -129,7 +128,7 @@ fn write_doc_line(out: Buf*, line: string) {
   buf_str(out, str_substring(line, start, end));
 }
 
-fn write_doc(out: Buf*, decl: Decl*) {
+fn write_doc(out: Buf*, decl: Declaration*) {
   var text: string = str_substring(decl->file->text, decl->doc_start, decl->doc_end);
   var start: int64 = 0;
 
@@ -158,39 +157,45 @@ fn base_name_of(path: string) -> string {
   return str_substring_from(path, separator + 1);
 }
 
-fn has_inferred_type(decl: Decl*) -> bool {
-  var can_infer: bool = decl->kind == K_LOCAL || decl->kind == K_PARAM ||
-      decl->kind == K_CONST || decl->kind == K_VAR;
-  return can_infer && str_length(decl->type_text) == 0 && decl->init_t0 >= 0 &&
-         decl->init_t1 > decl->init_t0;
+fn has_inferred_type(decl: Declaration*) -> bool {
+  var can_infer: bool = decl->kind == KIND_LOCAL || decl->kind == KIND_PARAMETER ||
+      decl->kind == KIND_CONSTANT || decl->kind == KIND_VARIABLE;
+  return can_infer && str_length(decl->type_text) == 0 && decl->init_first_token >= 0 &&
+         decl->init_end_token > decl->init_first_token;
 }
 
-fn shows_parent_name(decl: Decl*) -> bool {
-  return decl->parent != 0 && (decl->kind == K_FIELD || decl->kind == K_METHOD ||
-      decl->kind == K_VARIANT);
+fn shows_parent_name(decl: Declaration*) -> bool {
+  return decl->parent != 0 && (decl->kind == KIND_FIELD || decl->kind == KIND_METHOD ||
+      decl->kind == KIND_VARIANT);
 }
 
-fn write_signature(out: Buf*, decl: Decl*) {
+fn write_signature(out: Buf*, decl: Declaration*) {
   if (shows_parent_name(decl)) {
     buf_str(out, decl->parent->name);
     buf_byte(out, 46);
   }
 
-  write_single_spaced(out, decl->sig);
+  write_single_spaced(out, decl->signature);
   if (!has_inferred_type(decl)) {
     return;
   }
 
   var type_text: Buf* = buf_new(64);
   defer buf_free(type_text);
-  res_type_of(decl->file, decl->init_t0, decl->init_t1, decl->name_end, type_text);
+  resolve_type_of(
+    decl->file,
+    decl->init_first_token,
+    decl->init_end_token,
+    decl->name_end,
+    type_text
+  );
   if (type_text->len > 0) {
     buf_str(out, ": ");
     write_single_spaced(out, buf_view(type_text));
   }
 }
 
-fn write_hover_text(out: Buf*, file: FileIndex*, decl: Decl*) {
+fn write_hover_text(out: Buf*, file: FileIndex*, decl: Declaration*) {
   buf_str(out, "```mettle\n");
   write_signature(out, decl);
   buf_str(out, "\n```");
@@ -206,73 +211,73 @@ fn write_hover_text(out: Buf*, file: FileIndex*, decl: Decl*) {
   }
 }
 
-export fn feat_hover(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_hover(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     return write_null(out);
   }
 
-  var offset: int64 = ft_offset(file, params);
-  var token_index: int64 = res_tok_at(file, offset);
-  var decl: Decl* = 0;
+  var offset: int64 = request_offset(file, params);
+  var token_index: int64 = resolve_token_at(file, offset);
+  var decl: Declaration* = 0;
   if (token_index >= 0) {
-    decl = res_decl_at(file, offset);
+    decl = resolve_declaration_at(file, offset);
   }
 
   if (decl == 0) {
     return write_null(out);
   }
 
-  var token: Token* = &file->toks->items[token_index];
+  var token: Token* = &file->tokens->items[token_index];
   var hover_text: Buf* = buf_new(256);
   defer buf_free(hover_text);
   write_hover_text(hover_text, file, decl);
 
-  var writer: JW = jw_new(out);
-  jw_obj(&writer);
-  jw_key(&writer, "contents");
-  jw_obj(&writer);
-  jw_kstr(&writer, "kind", "markdown");
-  jw_kstr(&writer, "value", buf_view(hover_text));
-  jw_end_obj(&writer);
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_object(&writer);
+  json_write_key(&writer, "contents");
+  json_begin_object(&writer);
+  json_field_string(&writer, "kind", "markdown");
+  json_field_string(&writer, "value", buf_view(hover_text));
+  json_end_object(&writer);
 
-  jw_key(&writer, "range");
-  ft_range(&writer, file, token->start, token->start + token->len);
-  jw_end_obj(&writer);
+  json_write_key(&writer, "range");
+  write_range_at(&writer, file, token->start, token->start + token->len);
+  json_end_object(&writer);
   return true;
 }
 
-fn decl_is_named(decl: Decl*, text: string) -> bool {
+fn decl_is_named(decl: Declaration*, text: string) -> bool {
   return str_equal(text, decl->name) ||
-         (str_length(decl->mname) > 0 && str_equal(text, decl->mname));
+         (str_length(decl->method_name) > 0 && str_equal(text, decl->method_name));
 }
 
-export fn feat_document_highlight(params: JNode*, out: Buf*) -> bool {
-  var file: FileIndex* = ft_file(params);
+export fn feature_document_highlight(params: JsonNode*, out: Buf*) -> bool {
+  var file: FileIndex* = request_file(params);
   if (file == 0) {
     return write_null(out);
   }
 
-  var decl: Decl* = res_decl_at(file, ft_offset(file, params));
-  var writer: JW = jw_new(out);
-  jw_arr(&writer);
-  var tokens: TokenList* = file->toks;
+  var decl: Declaration* = resolve_declaration_at(file, request_offset(file, params));
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_array(&writer);
+  var tokens: TokenList* = file->tokens;
   var code_index: int64 = 0;
 
   while (decl != 0 && str_length(decl->name) > 0 && code_index < tokens->code_count) {
     var token: Token* = &tokens->items[tokens->code[code_index]];
     if (token->kind == TOKEN_IDENTIFIER && decl_is_named(decl, token_text(file->text, token)) &&
-        res_same(decl, res_decl_at(file, token->start))) {
-      jw_obj(&writer);
-      jw_key(&writer, "range");
-      ft_range(&writer, file, token->start, token->start + token->len);
-      jw_kint(&writer, "kind", 1);
-      jw_end_obj(&writer);
+        resolve_same(decl, resolve_declaration_at(file, token->start))) {
+      json_begin_object(&writer);
+      json_write_key(&writer, "range");
+      write_range_at(&writer, file, token->start, token->start + token->len);
+      json_field_int(&writer, "kind", 1);
+      json_end_object(&writer);
     }
 
     code_index = code_index + 1;
   }
 
-  jw_end_arr(&writer);
+  json_end_array(&writer);
   return true;
 }

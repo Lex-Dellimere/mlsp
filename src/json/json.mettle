@@ -1,24 +1,23 @@
-// json parsing into arena nodes and a streaming writer
 import "std/mem";
 import "std/arena";
 import "mfmt/base/text";
 
-export const J_NULL = 0;
-export const J_BOOL = 1;
-export const J_NUM = 2;
-export const J_STR = 3;
-export const J_ARR = 4;
-export const J_OBJ = 5;
+export const JSON_NULL = 0;
+export const JSON_BOOL = 1;
+export const JSON_NUMBER = 2;
+export const JSON_STRING = 3;
+export const JSON_ARRAY = 4;
+export const JSON_OBJECT = 5;
 
-export struct JNode {
+export struct JsonNode {
   kind: int32;
-  b: bool;
-  num: int64;
-  s: string;
+  truth: bool;
+  number: int64;
+  text: string;
   key: string;
-  first: JNode*;
-  last: JNode*;
-  next: JNode*;
+  first: JsonNode*;
+  last: JsonNode*;
+  next: JsonNode*;
   count: int64;
 }
 
@@ -41,8 +40,8 @@ fn parser_skip_space(parser: JParser*) {
   }
 }
 
-fn parser_node(parser: JParser*, kind: int32) -> JNode* {
-  var node: JNode* = (JNode*)arena_alloc_zeroed(parser->arena, sizeof(JNode));
+fn parser_node(parser: JParser*, kind: int32) -> JsonNode* {
+  var node: JsonNode* = (JsonNode*)arena_alloc_zeroed(parser->arena, sizeof(JsonNode));
   node->kind = kind;
   return node;
 }
@@ -197,7 +196,7 @@ fn parser_string(parser: JParser*) -> string {
   return str_view(out, written);
 }
 
-fn node_append(parent: JNode*, child: JNode*) {
+fn node_append(parent: JsonNode*, child: JsonNode*) {
   if (parent->last == 0) {
     parent->first = child;
   } else {
@@ -222,16 +221,16 @@ fn parser_literal(parser: JParser*, word: string) -> bool {
   return true;
 }
 
-fn parser_value(parser: JParser*, depth: int32) -> JNode* {
+fn parser_value(parser: JParser*, depth: int32) -> JsonNode* {
   parser_skip_space(parser);
   if (parser->offset >= parser->length || depth > 200) {
     parser->bad = true;
-    return parser_node(parser, J_NULL);
+    return parser_node(parser, JSON_NULL);
   }
 
   var lead: int32 = (int32)parser->bytes[parser->offset];
   if (lead == 123) {
-    var object: JNode* = parser_node(parser, J_OBJ);
+    var object: JsonNode* = parser_node(parser, JSON_OBJECT);
     parser->offset = parser->offset + 1;
     parser_skip_space(parser);
     if (parser->offset < parser->length && parser->bytes[parser->offset] == (uint8)125) {
@@ -254,7 +253,7 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
       }
 
       parser->offset = parser->offset + 1;
-      var value: JNode* = parser_value(parser, depth + 1);
+      var value: JsonNode* = parser_value(parser, depth + 1);
       value->key = key;
       node_append(object, value);
 
@@ -276,7 +275,7 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
   }
 
   if (lead == 91) {
-    var array: JNode* = parser_node(parser, J_ARR);
+    var array: JsonNode* = parser_node(parser, JSON_ARRAY);
     parser->offset = parser->offset + 1;
     parser_skip_space(parser);
     if (parser->offset < parser->length && parser->bytes[parser->offset] == (uint8)93) {
@@ -285,7 +284,7 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
     }
 
     while (!parser->bad) {
-      var value: JNode* = parser_value(parser, depth + 1);
+      var value: JsonNode* = parser_value(parser, depth + 1);
       node_append(array, value);
 
       parser_skip_space(parser);
@@ -306,27 +305,27 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
   }
 
   if (lead == 34) {
-    var string_node: JNode* = parser_node(parser, J_STR);
-    string_node->s = parser_string(parser);
+    var string_node: JsonNode* = parser_node(parser, JSON_STRING);
+    string_node->text = parser_string(parser);
     return string_node;
   }
 
   if (lead == 116 && parser_literal(parser, "true")) {
-    var true_node: JNode* = parser_node(parser, J_BOOL);
-    true_node->b = true;
+    var true_node: JsonNode* = parser_node(parser, JSON_BOOL);
+    true_node->truth = true;
     return true_node;
   }
 
   if (lead == 102 && parser_literal(parser, "false")) {
-    return parser_node(parser, J_BOOL);
+    return parser_node(parser, JSON_BOOL);
   }
 
   if (lead == 110 && parser_literal(parser, "null")) {
-    return parser_node(parser, J_NULL);
+    return parser_node(parser, JSON_NULL);
   }
 
   if (lead == 45 || char_is_digit(lead)) {
-    var num: JNode* = parser_node(parser, J_NUM);
+    var number_node: JsonNode* = parser_node(parser, JSON_NUMBER);
     var start: int64 = parser->offset;
     var negative: bool = false;
 
@@ -343,7 +342,8 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
 
     while (parser->offset < parser->length) {
       var code: int32 = (int32)parser->bytes[parser->offset];
-      if (char_is_digit(code) || code == 46 || code == 101 || code == 69 || code == 43 || code == 45) {
+      if (char_is_digit(code) || code == 46 || code == 101 || code == 69 || code == 43 ||
+          code == 45) {
         parser->offset = parser->offset + 1;
       } else {
         break;
@@ -354,16 +354,16 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
       value = -value;
     }
 
-    num->num = value;
-    num->s = str_view(&parser->bytes[start], parser->offset - start);
-    return num;
+    number_node->number = value;
+    number_node->text = str_view(&parser->bytes[start], parser->offset - start);
+    return number_node;
   }
 
   parser->bad = true;
-  return parser_node(parser, J_NULL);
+  return parser_node(parser, JSON_NULL);
 }
 
-export fn json_parse(arena: Arena*, text: string) -> JNode* {
+export fn json_parse(arena: Arena*, text: string) -> JsonNode* {
   var parser: JParser;
   parser.arena = arena;
   parser.bytes = text.chars;
@@ -371,7 +371,7 @@ export fn json_parse(arena: Arena*, text: string) -> JNode* {
   parser.offset = 0;
   parser.bad = false;
 
-  var root: JNode* = parser_value(&parser, 0);
+  var root: JsonNode* = parser_value(&parser, 0);
   if (parser.bad) {
     return 0;
   }
@@ -379,12 +379,12 @@ export fn json_parse(arena: Arena*, text: string) -> JNode* {
   return root;
 }
 
-export fn j_get(object: JNode*, key: string) -> JNode* {
-  if (object == 0 || object->kind != J_OBJ) {
+export fn json_get(object: JsonNode*, key: string) -> JsonNode* {
+  if (object == 0 || object->kind != JSON_OBJECT) {
     return 0;
   }
 
-  var child: JNode* = object->first;
+  var child: JsonNode* = object->first;
   while (child != 0) {
     if (str_equal(child->key, key)) {
       return child;
@@ -396,39 +396,39 @@ export fn j_get(object: JNode*, key: string) -> JNode* {
   return 0;
 }
 
-export fn j_path(object: JNode*, outer: string, inner: string) -> JNode* {
-  return j_get(j_get(object, outer), inner);
+export fn json_get_nested(object: JsonNode*, outer: string, inner: string) -> JsonNode* {
+  return json_get(json_get(object, outer), inner);
 }
 
-export fn j_str(object: JNode*, key: string) -> string {
-  var value: JNode* = j_get(object, key);
-  if (value == 0 || value->kind != J_STR) {
+export fn json_get_string(object: JsonNode*, key: string) -> string {
+  var value: JsonNode* = json_get(object, key);
+  if (value == 0 || value->kind != JSON_STRING) {
     return "";
   }
 
-  return value->s;
+  return value->text;
 }
 
-export fn j_int(object: JNode*, key: string, fallback: int64) -> int64 {
-  var value: JNode* = j_get(object, key);
-  if (value == 0 || value->kind != J_NUM) {
+export fn json_get_int(object: JsonNode*, key: string, fallback: int64) -> int64 {
+  var value: JsonNode* = json_get(object, key);
+  if (value == 0 || value->kind != JSON_NUMBER) {
     return fallback;
   }
 
-  return value->num;
+  return value->number;
 }
 
-export fn j_bool(object: JNode*, key: string) -> bool {
-  var value: JNode* = j_get(object, key);
-  return value != 0 && value->kind == J_BOOL && value->b;
+export fn json_get_bool(object: JsonNode*, key: string) -> bool {
+  var value: JsonNode* = json_get(object, key);
+  return value != 0 && value->kind == JSON_BOOL && value->truth;
 }
 
-export fn j_at(array: JNode*, position: int64) -> JNode* {
-  if (array == 0 || array->kind != J_ARR) {
+export fn json_at(array: JsonNode*, position: int64) -> JsonNode* {
+  if (array == 0 || array->kind != JSON_ARRAY) {
     return 0;
   }
 
-  var child: JNode* = array->first;
+  var child: JsonNode* = array->first;
   var index: int64 = 0;
   while (child != 0 && index < position) {
     child = child->next;
@@ -438,52 +438,52 @@ export fn j_at(array: JNode*, position: int64) -> JNode* {
   return child;
 }
 
-export struct JW {
-  b: Buf*;
+export struct JsonWriter {
+  buffer: Buf*;
   comma: bool;
 }
 
-export fn jw_new(buf: Buf*) -> JW {
-  var writer: JW;
-  writer.b = buf;
+export fn json_writer_new(buf: Buf*) -> JsonWriter {
+  var writer: JsonWriter;
+  writer.buffer = buf;
   writer.comma = false;
   return writer;
 }
 
-fn writer_separate(writer: JW*) {
+fn writer_separate(writer: JsonWriter*) {
   if (writer->comma) {
-    buf_byte(writer->b, 44);
+    buf_byte(writer->buffer, 44);
   }
 
   writer->comma = false;
 }
 
-export fn jw_obj(writer: JW*) {
+export fn json_begin_object(writer: JsonWriter*) {
   writer_separate(writer);
-  buf_byte(writer->b, 123);
+  buf_byte(writer->buffer, 123);
 }
 
-export fn jw_end_obj(writer: JW*) {
-  buf_byte(writer->b, 125);
+export fn json_end_object(writer: JsonWriter*) {
+  buf_byte(writer->buffer, 125);
   writer->comma = true;
 }
 
-export fn jw_arr(writer: JW*) {
+export fn json_begin_array(writer: JsonWriter*) {
   writer_separate(writer);
-  buf_byte(writer->b, 91);
+  buf_byte(writer->buffer, 91);
 }
 
-export fn jw_end_arr(writer: JW*) {
-  buf_byte(writer->b, 93);
+export fn json_end_array(writer: JsonWriter*) {
+  buf_byte(writer->buffer, 93);
   writer->comma = true;
 }
 
-export fn jw_key(writer: JW*, key: string) {
+export fn json_write_key(writer: JsonWriter*, key: string) {
   writer_separate(writer);
-  buf_byte(writer->b, 34);
-  buf_str(writer->b, key);
-  buf_byte(writer->b, 34);
-  buf_byte(writer->b, 58);
+  buf_byte(writer->buffer, 34);
+  buf_str(writer->buffer, key);
+  buf_byte(writer->buffer, 34);
+  buf_byte(writer->buffer, 58);
 }
 
 export fn json_escape(buf: Buf*, text: string) {
@@ -520,90 +520,90 @@ export fn json_escape(buf: Buf*, text: string) {
   buf_bytes(buf, &text.chars[run], length - run);
 }
 
-export fn jw_str(writer: JW*, text: string) {
+export fn json_write_string(writer: JsonWriter*, text: string) {
   writer_separate(writer);
-  buf_byte(writer->b, 34);
-  json_escape(writer->b, text);
-  buf_byte(writer->b, 34);
+  buf_byte(writer->buffer, 34);
+  json_escape(writer->buffer, text);
+  buf_byte(writer->buffer, 34);
   writer->comma = true;
 }
 
-export fn jw_int(writer: JW*, value: int64) {
+export fn json_write_int(writer: JsonWriter*, value: int64) {
   writer_separate(writer);
-  buf_int(writer->b, value);
+  buf_int(writer->buffer, value);
   writer->comma = true;
 }
 
-export fn jw_bool(writer: JW*, value: bool) {
+export fn json_write_bool(writer: JsonWriter*, value: bool) {
   writer_separate(writer);
   if (value) {
-    buf_str(writer->b, "true");
+    buf_str(writer->buffer, "true");
   } else {
-    buf_str(writer->b, "false");
+    buf_str(writer->buffer, "false");
   }
 
   writer->comma = true;
 }
 
-export fn jw_null(writer: JW*) {
+export fn json_write_null(writer: JsonWriter*) {
   writer_separate(writer);
-  buf_str(writer->b, "null");
+  buf_str(writer->buffer, "null");
   writer->comma = true;
 }
 
-export fn jw_raw(writer: JW*, text: string) {
+export fn json_write_raw(writer: JsonWriter*, text: string) {
   writer_separate(writer);
-  buf_str(writer->b, text);
+  buf_str(writer->buffer, text);
   writer->comma = true;
 }
 
-export fn jw_node(writer: JW*, node: JNode*) {
+export fn json_write_node(writer: JsonWriter*, node: JsonNode*) {
   if (node == 0) {
-    jw_null(writer);
+    json_write_null(writer);
     return;
   }
 
-  if (node->kind == J_NULL) {
-    jw_null(writer);
-  } else if (node->kind == J_BOOL) {
-    jw_bool(writer, node->b);
-  } else if (node->kind == J_NUM) {
-    jw_raw(writer, node->s);
-  } else if (node->kind == J_STR) {
-    jw_str(writer, node->s);
-  } else if (node->kind == J_ARR) {
-    jw_arr(writer);
-    var child: JNode* = node->first;
+  if (node->kind == JSON_NULL) {
+    json_write_null(writer);
+  } else if (node->kind == JSON_BOOL) {
+    json_write_bool(writer, node->truth);
+  } else if (node->kind == JSON_NUMBER) {
+    json_write_raw(writer, node->text);
+  } else if (node->kind == JSON_STRING) {
+    json_write_string(writer, node->text);
+  } else if (node->kind == JSON_ARRAY) {
+    json_begin_array(writer);
+    var child: JsonNode* = node->first;
     while (child != 0) {
-      jw_node(writer, child);
+      json_write_node(writer, child);
       child = child->next;
     }
 
-    jw_end_arr(writer);
+    json_end_array(writer);
   } else {
-    jw_obj(writer);
-    var child: JNode* = node->first;
+    json_begin_object(writer);
+    var child: JsonNode* = node->first;
     while (child != 0) {
-      jw_key(writer, child->key);
-      jw_node(writer, child);
+      json_write_key(writer, child->key);
+      json_write_node(writer, child);
       child = child->next;
     }
 
-    jw_end_obj(writer);
+    json_end_object(writer);
   }
 }
 
-export fn jw_kstr(writer: JW*, key: string, value: string) {
-  jw_key(writer, key);
-  jw_str(writer, value);
+export fn json_field_string(writer: JsonWriter*, key: string, value: string) {
+  json_write_key(writer, key);
+  json_write_string(writer, value);
 }
 
-export fn jw_kint(writer: JW*, key: string, value: int64) {
-  jw_key(writer, key);
-  jw_int(writer, value);
+export fn json_field_int(writer: JsonWriter*, key: string, value: int64) {
+  json_write_key(writer, key);
+  json_write_int(writer, value);
 }
 
-export fn jw_kbool(writer: JW*, key: string, value: bool) {
-  jw_key(writer, key);
-  jw_bool(writer, value);
+export fn json_field_bool(writer: JsonWriter*, key: string, value: bool) {
+  json_write_key(writer, key);
+  json_write_bool(writer, value);
 }

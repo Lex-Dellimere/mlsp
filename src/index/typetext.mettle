@@ -1,11 +1,10 @@
-// takes apart type text and binds generic parameters in it
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";
 
-export struct RsBinding {
+export struct GenericBinding {
   count: int64;
   names: string[8];
   values: string[8];
@@ -39,7 +38,7 @@ fn type_head_start(text: string) -> int64 {
       offset = offset + 1;
     } else if (offset >= str_length(text) || !char_is_letter(str_char_at(text, offset))) {
       return -1;
-    } else if (rs_is_one_of(str_substring(text, offset, identifier_end(text, offset)),
+    } else if (resolver_is_one_of(str_substring(text, offset, identifier_end(text, offset)),
                "volatile const")) {
       offset = identifier_end(text, offset);
     } else {
@@ -52,7 +51,7 @@ fn type_head_start(text: string) -> int64 {
   return -1;
 }
 
-export fn rs_type_head(text: string) -> string {
+export fn resolver_type_head(text: string) -> string {
   var start: int64 = type_head_start(text);
   if (start < 0) {
     return "";
@@ -61,7 +60,7 @@ export fn rs_type_head(text: string) -> string {
   return str_substring(text, start, identifier_end(text, start));
 }
 
-export fn rs_after_type_head(text: string) -> int64 {
+export fn resolver_after_type_head(text: string) -> int64 {
   var start: int64 = type_head_start(text);
   if (start < 0) {
     return str_length(text);
@@ -92,8 +91,8 @@ fn closing_angle_offset(text: string, open_angle: int64) -> int64 {
   return str_length(text);
 }
 
-export fn rs_generic_args(text: string) -> string {
-  var open_angle: int64 = rs_after_type_head(text);
+export fn resolver_generic_arguments(text: string) -> string {
+  var open_angle: int64 = resolver_after_type_head(text);
   if (open_angle >= str_length(text) || str_char_at(text, open_angle) != 60) {
     return "";
   }
@@ -101,8 +100,8 @@ export fn rs_generic_args(text: string) -> string {
   return str_substring(text, open_angle + 1, closing_angle_offset(text, open_angle));
 }
 
-export fn rs_type_suffix(text: string) -> string {
-  var cut: int64 = rs_after_type_head(text);
+export fn resolver_type_suffix(text: string) -> string {
+  var cut: int64 = resolver_after_type_head(text);
   if (cut < str_length(text) && str_char_at(text, cut) == 60) {
     cut = closing_angle_offset(text, cut) + 1;
   }
@@ -142,14 +141,14 @@ fn nth_argument(list: string, position: int64) -> string {
   return "";
 }
 
-export fn rs_has_layer(text: string) -> bool {
+export fn resolver_has_layer(text: string) -> bool {
   var trimmed: string = str_strip(text);
   return str_length(trimmed) > 0 &&
       (str_char_at(trimmed, str_length(trimmed) - 1) == 42 ||
           str_char_at(trimmed, str_length(trimmed) - 1) == 93);
 }
 
-export fn rs_peel_layer(text: string) -> string {
+export fn resolver_peel_layer(text: string) -> string {
   var trimmed: string = str_strip(text);
   var offset: int64 = str_length(trimmed) - 1;
   var depth: int64 = 0;
@@ -175,7 +174,7 @@ export fn rs_peel_layer(text: string) -> string {
   return trimmed;
 }
 
-export fn rs_strip_pointers(text: string) -> string {
+export fn resolver_strip_pointers(text: string) -> string {
   var trimmed: string = str_strip(text);
   while (str_length(trimmed) > 0 && str_char_at(trimmed, str_length(trimmed) - 1) == 42) {
     trimmed = str_strip(str_substring(trimmed, 0, str_length(trimmed) - 1));
@@ -197,9 +196,9 @@ fn strip_qualifier(text: string) -> string {
   return trimmed;
 }
 
-export fn rs_function_return(text: string) -> string {
+export fn resolver_function_return(text: string) -> string {
   var depth: int64 = 0;
-  var offset: int64 = rs_after_type_head(text);
+  var offset: int64 = resolver_after_type_head(text);
 
   while (offset < str_length(text)) {
     if (str_char_at(text, offset) == 40) {
@@ -224,7 +223,7 @@ export fn rs_function_return(text: string) -> string {
   return str_strip(str_substring_from(text, offset + 2));
 }
 
-export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
+export fn resolver_binding_add(bindings: GenericBinding*, name: string, value: string) {
   var index: int64 = 0;
   while (index < bindings->count) {
     if (str_equal(bindings->names[index], name)) {
@@ -241,7 +240,7 @@ export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
   }
 }
 
-fn binding_value(bindings: RsBinding*, name: string) -> string {
+fn binding_value(bindings: GenericBinding*, name: string) -> string {
   var index: int64 = 0;
   while (index < bindings->count) {
     if (str_equal(bindings->names[index], name)) {
@@ -254,16 +253,16 @@ fn binding_value(bindings: RsBinding*, name: string) -> string {
   return "";
 }
 
-export fn rs_bind_generics(bindings: RsBinding*, decl: Decl*, arguments: string) {
+export fn resolver_bind_generics(bindings: GenericBinding*, decl: Declaration*, arguments: string) {
   var index: int64 = 0;
   while (decl != 0 && index < decl->generics->len) {
-    var generic: Decl* = (Decl*)vec_get(decl->generics, index);
-    rs_binding_add(bindings, generic->name, nth_argument(arguments, index));
+    var generic: Declaration* = (Declaration*)vec_get(decl->generics, index);
+    resolver_binding_add(bindings, generic->name, nth_argument(arguments, index));
     index = index + 1;
   }
 }
 
-export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
+export fn resolver_substitute(bindings: GenericBinding*, text: string) -> string {
   if (bindings->count == 0) {
     return text;
   }
@@ -294,13 +293,13 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
     return text;
   }
 
-  return rs_arena_copy(out);
+  return resolver_arena_copy(out);
 }
 
-fn is_generic_name(decl: Decl*, word: string) -> bool {
+fn is_generic_name(decl: Declaration*, word: string) -> bool {
   var index: int64 = 0;
   while (index < decl->generics->len) {
-    if (str_equal(((Decl*)vec_get(decl->generics, index))->name, word)) {
+    if (str_equal(((Declaration*)vec_get(decl->generics, index))->name, word)) {
       return true;
     }
 
@@ -310,7 +309,7 @@ fn is_generic_name(decl: Decl*, word: string) -> bool {
   return false;
 }
 
-export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
+export fn resolver_mentions_generic(decl: Declaration*, text: string) -> bool {
   var start: int64 = 0;
 
   while (start < str_length(text)) {
@@ -330,9 +329,9 @@ export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
   return false;
 }
 
-export fn rs_unify_types(
-  decl: Decl*,
-  bindings: RsBinding*,
+export fn resolver_unify_types(
+  decl: Declaration*,
+  bindings: GenericBinding*,
   parameter_text: string,
   arg_text: string,
   depth: int64
@@ -344,32 +343,35 @@ export fn rs_unify_types(
   }
 
   if (is_generic_name(decl, parameter_type)) {
-    rs_binding_add(bindings, parameter_type, arg_type);
-  } else if (rs_has_layer(parameter_type)) {
-    if (rs_has_layer(arg_type) &&
+    resolver_binding_add(bindings, parameter_type, arg_type);
+  } else if (resolver_has_layer(parameter_type)) {
+    if (resolver_has_layer(arg_type) &&
         str_char_at(parameter_type, str_length(parameter_type) - 1) ==
             str_char_at(arg_type, str_length(arg_type) - 1)) {
-      rs_unify_types(
+      resolver_unify_types(
         decl,
         bindings,
-        rs_peel_layer(parameter_type),
-        rs_peel_layer(arg_type),
+        resolver_peel_layer(parameter_type),
+        resolver_peel_layer(arg_type),
         depth + 1
       );
     }
-  } else if (str_equal(rs_type_head(parameter_type), rs_type_head(arg_type))) {
+  } else if (str_equal(resolver_type_head(parameter_type), resolver_type_head(arg_type))) {
     var argument_index: int64 = 0;
     while (argument_index < 6 &&
-           str_length(nth_argument(rs_generic_args(parameter_type), argument_index)) > 0) {
+           str_length(nth_argument(
+             resolver_generic_arguments(parameter_type),
+             argument_index
+           )) > 0) {
       var parameter_argument: string = nth_argument(
-        rs_generic_args(parameter_type),
+        resolver_generic_arguments(parameter_type),
         argument_index
       );
-      rs_unify_types(
+      resolver_unify_types(
         decl,
         bindings,
         parameter_argument,
-        nth_argument(rs_generic_args(arg_type), argument_index),
+        nth_argument(resolver_generic_arguments(arg_type), argument_index),
         depth + 1
       );
       argument_index = argument_index + 1;
@@ -377,19 +379,27 @@ export fn rs_unify_types(
   }
 }
 
-export fn rs_builtin_member(resolved: RsResult*, name: string, member: RsResult*) -> bool {
+export fn resolver_builtin_member(
+  resolved: ResolveResult*,
+  name: string,
+  member: ResolveResult*
+) -> bool {
   var text: string = resolved->text;
   var is_array: bool = str_length(text) > 0 && str_char_at(text, str_length(text) - 1) == 93;
-  var is_string: bool = resolved->decl == 0 &&
-      str_equal(rs_type_head(text), "string") && str_length(rs_type_suffix(text)) == 0;
+  var is_string: bool = resolved->declaration == 0 &&
+      str_equal(resolver_type_head(text), "string") && str_length(resolver_type_suffix(text)) == 0;
 
   if ((is_array || is_string) && str_equal(name, "length")) {
-    rs_set_value(member, "int64", resolved->scope_file);
+    resolver_set_value(member, "int64", resolved->scope_file);
   } else if (is_array && str_equal(name, "data")) {
-    rs_set_value(member, rs_arena_concat(rs_peel_layer(text), "*"), resolved->scope_file);
+    resolver_set_value(
+      member,
+      resolver_arena_concat(resolver_peel_layer(text), "*"),
+      resolved->scope_file
+    );
   } else if (is_string && str_equal(name, "chars")) {
-    rs_set_value(member, "uint8*", resolved->scope_file);
+    resolver_set_value(member, "uint8*", resolved->scope_file);
   }
 
-  return member->kind != RS_NONE;
+  return member->kind != RESOLVE_NONE;
 }

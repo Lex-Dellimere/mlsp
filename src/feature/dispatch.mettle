@@ -1,4 +1,3 @@
-// language feature requests by method name
 import "mfmt/base/text";
 import "mlsp/json/json";
 import "mlsp/feature/symbols";
@@ -8,108 +7,107 @@ import "mlsp/feature/complete";
 import "mlsp/feature/hints";
 import "mlsp/feature/format";
 
-fn document_request(name: string, params: JNode*, out: Buf*) -> bool {
+fn document_request(name: string, params: JsonNode*, out: Buf*) -> bool {
   if (str_equal(name, "documentSymbol")) {
-    return feat_document_symbol(params, out);
+    return feature_document_symbol(params, out);
   }
 
   if (str_equal(name, "foldingRange")) {
-    return feat_folding_range(params, out);
+    return feature_folding_range(params, out);
   }
 
   if (str_equal(name, "definition")) {
-    return feat_definition(params, out);
+    return feature_definition(params, out);
   }
 
   if (str_equal(name, "hover")) {
-    return feat_hover(params, out);
+    return feature_hover(params, out);
   }
 
   if (str_equal(name, "documentHighlight")) {
-    return feat_document_highlight(params, out);
+    return feature_document_highlight(params, out);
   }
 
   if (str_equal(name, "references")) {
-    return feat_references(params, out);
+    return feature_references(params, out);
   }
 
   if (str_equal(name, "prepareRename")) {
-    return feat_prepare_rename(params, out);
+    return feature_prepare_rename(params, out);
   }
 
   if (str_equal(name, "rename")) {
-    return feat_rename(params, out);
+    return feature_rename(params, out);
   }
 
   if (str_equal(name, "completion")) {
-    return feat_completion(params, out);
+    return feature_completion(params, out);
   }
 
   if (str_equal(name, "signatureHelp")) {
-    return feat_signature_help(params, out);
+    return feature_signature_help(params, out);
   }
 
   if (str_equal(name, "inlayHint")) {
-    return feat_inlay_hint(params, out);
+    return feature_inlay_hint(params, out);
   }
 
   if (str_equal(name, "codeAction")) {
-    return feat_code_action(params, out);
+    return feature_code_action(params, out);
   }
 
   if (str_equal(name, "formatting")) {
-    return feat_formatting(params, out);
+    return feature_formatting(params, out);
   }
 
   if (str_equal(name, "rangeFormatting")) {
-    return feat_range_formatting(params, out);
+    return feature_range_formatting(params, out);
   }
 
   return false;
 }
 
-fn trigger_list(writer: JW*, key: string, first: string, second: string) {
-  jw_key(writer, key);
-  jw_obj(writer);
-  jw_key(writer, "triggerCharacters");
-  jw_arr(writer);
-  jw_str(writer, first);
-  jw_str(writer, second);
-  jw_end_arr(writer);
-  jw_end_obj(writer);
+fn trigger_list(writer: JsonWriter*, key: string, first: string, second: string) {
+  json_write_key(writer, key);
+  json_begin_object(writer);
+  json_write_key(writer, "triggerCharacters");
+  json_begin_array(writer);
+  json_write_string(writer, first);
+  json_write_string(writer, second);
+  json_end_array(writer);
+  json_end_object(writer);
 }
 
-// written inside the capabilities object of the initialize answer
-export fn feature_capabilities(writer: JW*) {
-  jw_kbool(writer, "documentSymbolProvider", true);
-  jw_kbool(writer, "workspaceSymbolProvider", true);
-  jw_kbool(writer, "foldingRangeProvider", true);
-  jw_kbool(writer, "definitionProvider", true);
-  jw_kbool(writer, "hoverProvider", true);
-  jw_kbool(writer, "documentHighlightProvider", true);
-  jw_kbool(writer, "referencesProvider", true);
+export fn feature_capabilities(writer: JsonWriter*) {
+  json_field_bool(writer, "documentSymbolProvider", true);
+  json_field_bool(writer, "workspaceSymbolProvider", true);
+  json_field_bool(writer, "foldingRangeProvider", true);
+  json_field_bool(writer, "definitionProvider", true);
+  json_field_bool(writer, "hoverProvider", true);
+  json_field_bool(writer, "documentHighlightProvider", true);
+  json_field_bool(writer, "referencesProvider", true);
 
-  jw_key(writer, "renameProvider");
-  jw_obj(writer);
-  jw_kbool(writer, "prepareProvider", true);
-  jw_end_obj(writer);
+  json_write_key(writer, "renameProvider");
+  json_begin_object(writer);
+  json_field_bool(writer, "prepareProvider", true);
+  json_end_object(writer);
 
   trigger_list(writer, "completionProvider", ".", ">");
   trigger_list(writer, "signatureHelpProvider", "(", ",");
 
-  jw_kbool(writer, "inlayHintProvider", true);
-  jw_kbool(writer, "codeActionProvider", true);
-  jw_kbool(writer, "documentFormattingProvider", true);
-  jw_kbool(writer, "documentRangeFormattingProvider", true);
+  json_field_bool(writer, "inlayHintProvider", true);
+  json_field_bool(writer, "codeActionProvider", true);
+  json_field_bool(writer, "documentFormattingProvider", true);
+  json_field_bool(writer, "documentRangeFormattingProvider", true);
 }
 
-export fn feature_request(method_name: string, params: JNode*, out: Buf*) -> bool {
+export fn feature_request(method_name: string, params: JsonNode*, out: Buf*) -> bool {
   if (str_has_prefix(method_name, "textDocument/")) {
     return document_request(str_substring_from(method_name, 13), params, out);
   }
 
   if (str_equal(method_name, "workspace/symbol")) {
-    return feat_workspace_symbol(params, out);
+    return feature_workspace_symbol(params, out);
   }
 
   return false;

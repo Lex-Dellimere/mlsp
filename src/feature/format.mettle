@@ -1,44 +1,43 @@
-// formatting requests, answered by the mfmt library
 import "mfmt/base/text";
 import "mlsp/base/lines";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
 import "mfmt/fmt/format";
 
-fn formatting_doc(params: JNode*) -> Doc* {
-  return doc_get(j_str(j_get(params, "textDocument"), "uri"));
+fn formatting_doc(params: JsonNode*) -> Doc* {
+  return doc_get(json_get_string(json_get(params, "textDocument"), "uri"));
 }
 
-fn formatting_offset(doc: Doc*, pos: JNode*) -> int64 {
-  return pos_to_off(
+fn formatting_offset(doc: Doc*, pos: JsonNode*) -> int64 {
+  return position_to_offset(
     &doc->lines,
     doc_text(doc),
-    j_int(pos, "line", 0),
-    j_int(pos, "character", 0)
+    json_get_int(pos, "line", 0),
+    json_get_int(pos, "character", 0)
   );
 }
 
-fn formatting_write_position(writer: JW*, doc: Doc*, key: string, offset: int64) {
-  var position: Pos = off_to_pos(&doc->lines, doc_text(doc), offset);
-  jw_key(writer, key);
-  jw_obj(writer);
-  jw_kint(writer, "line", position.line);
-  jw_kint(writer, "character", position.ch);
-  jw_end_obj(writer);
+fn formatting_write_position(writer: JsonWriter*, doc: Doc*, key: string, offset: int64) {
+  var position: Position = offset_to_position(&doc->lines, doc_text(doc), offset);
+  json_write_key(writer, key);
+  json_begin_object(writer);
+  json_field_int(writer, "line", position.line);
+  json_field_int(writer, "character", position.character);
+  json_end_object(writer);
 }
 
 fn formatting_write_edit(out: Buf*, doc: Doc*, start: int64, end: int64, text: string) {
-  var writer: JW = jw_new(out);
-  jw_arr(&writer);
-  jw_obj(&writer);
-  jw_key(&writer, "range");
-  jw_obj(&writer);
+  var writer: JsonWriter = json_writer_new(out);
+  json_begin_array(&writer);
+  json_begin_object(&writer);
+  json_write_key(&writer, "range");
+  json_begin_object(&writer);
   formatting_write_position(&writer, doc, "start", start);
   formatting_write_position(&writer, doc, "end", end);
-  jw_end_obj(&writer);
-  jw_kstr(&writer, "newText", text);
-  jw_end_obj(&writer);
-  jw_end_arr(&writer);
+  json_end_object(&writer);
+  json_field_string(&writer, "newText", text);
+  json_end_object(&writer);
+  json_end_array(&writer);
 }
 
 fn formatting_line_end(text: string, start: int64) -> int64 {
@@ -63,7 +62,6 @@ fn formatting_line_start(text: string, end: int64, floor: int64) -> int64 {
   return index + 1;
 }
 
-// counts the bytes of whole lines only
 fn formatting_shared_head(before: string, after: string) -> int64 {
   var shared: int64 = 0;
   while (shared < str_length(before) && shared < str_length(after)) {
@@ -80,7 +78,6 @@ fn formatting_shared_head(before: string, after: string) -> int64 {
   return shared;
 }
 
-// counts the bytes of whole lines after floor only
 fn formatting_shared_tail(before: string, after: string, floor: int64) -> int64 {
   var before_end: int64 = str_length(before);
   var after_end: int64 = str_length(after);
@@ -99,7 +96,7 @@ fn formatting_shared_tail(before: string, after: string, floor: int64) -> int64 
   return str_length(before) - before_end;
 }
 
-export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
+export fn feature_formatting(params: JsonNode*, out: Buf*) -> bool {
   var doc: Doc* = formatting_doc(params);
   if (doc == 0) {
     buf_str(out, "null");
@@ -132,16 +129,16 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
   return true;
 }
 
-export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
+export fn feature_range_formatting(params: JsonNode*, out: Buf*) -> bool {
   var doc: Doc* = formatting_doc(params);
   if (doc == 0) {
     buf_str(out, "null");
     return true;
   }
 
-  var range: JNode* = j_get(params, "range");
-  var start: int64 = formatting_offset(doc, j_get(range, "start"));
-  var end: int64 = formatting_offset(doc, j_get(range, "end"));
+  var range: JsonNode* = json_get(params, "range");
+  var start: int64 = formatting_offset(doc, json_get(range, "start"));
+  var end: int64 = formatting_offset(doc, json_get(range, "end"));
   var edit_start: int64 = 0;
   var edit_end: int64 = 0;
 

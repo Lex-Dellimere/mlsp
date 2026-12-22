@@ -1,4 +1,3 @@
-// finds what a name refers to and what type an expression has
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/syntax/lex";
@@ -9,11 +8,11 @@ import "mlsp/index/typetext";
 import "mlsp/index/scope";
 import "mlsp/index/expression";
 
-export fn res_tok_at(file: FileIndex*, offset: int64) -> int64 {
-  return rs_ident_at(file, offset);
+export fn resolve_token_at(file: FileIndex*, offset: int64) -> int64 {
+  return resolver_identifier_at(file, offset);
 }
 
-export fn res_import_at(file: FileIndex*, offset: int64) -> Import* {
+export fn resolve_import_at(file: FileIndex*, offset: int64) -> Import* {
   var index: int64 = 0;
   while (file != 0 && index < file->imports->len) {
     var import_info: Import* = (Import*)vec_get(file->imports, index);
@@ -27,7 +26,7 @@ export fn res_import_at(file: FileIndex*, offset: int64) -> Import* {
   return 0;
 }
 
-export fn res_type_of(
+export fn resolve_type_of(
   file: FileIndex*,
   first_token: int64,
   end_token: int64,
@@ -38,89 +37,89 @@ export fn res_type_of(
     return file;
   }
 
-  rs_begin_request(file, offset);
-  var result: RsResult;
+  resolver_begin_request(file, offset);
+  var result: ResolveResult;
   var result_file: FileIndex* = file;
-  rs_eval_expression(file, first_token, end_token, &result);
-  if (result.kind == RS_VALUE) {
+  resolver_evaluate_expression(file, first_token, end_token, &result);
+  if (result.kind == RESOLVE_VALUE) {
     buf_str(out, result.text);
     result_file = result.scope_file;
   }
 
-  rs_end_request();
+  resolver_end_request();
   return result_file;
 }
 
-fn field_or_none(decl: Decl*) -> Decl* {
-  if (decl != 0 && decl->kind == K_FIELD) {
+fn field_or_none(decl: Declaration*) -> Declaration* {
+  if (decl != 0 && decl->kind == KIND_FIELD) {
     return decl;
   }
 
   return 0;
 }
 
-fn decl_at_token(file: FileIndex*, token: int64) -> Decl* {
-  var member: RsResult;
-  var start: int64 = rs_token_start(file, token);
-  var before: int64 = rs_prev_token(file, token);
-  var top: Decl* = rs_top_decl_at(file, start);
-  var decl: Decl* = 0;
+fn decl_at_token(file: FileIndex*, token: int64) -> Declaration* {
+  var member: ResolveResult;
+  var start: int64 = resolver_token_start(file, token);
+  var before: int64 = resolver_previous_token(file, token);
+  var top: Declaration* = resolver_top_declaration_at(file, start);
+  var decl: Declaration* = 0;
 
   if (top != 0) {
-    decl = rs_find_nested_by_name_start(top, start);
+    decl = resolver_find_nested_by_name_start(top, start);
   }
 
   if (decl == 0) {
-    decl = rs_import_list_decl(file, start);
+    decl = resolver_import_list_declaration(file, start);
   }
 
-  rs_seen_from = start;
+  resolver_seen_from = start;
   if (decl != 0) {
     return decl;
   }
 
-  if (rs_is_member_dot(file, before)) {
-    return rs_member_decl_at(file, before, token);
+  if (resolver_is_member_dot(file, before)) {
+    return resolver_member_declaration_at(file, before, token);
   }
 
-  if (rs_is_literal_label(file, token)) {
-    rs_eval_label(file, token, &member);
-    return field_or_none(member.decl);
+  if (resolver_is_literal_label(file, token)) {
+    resolver_evaluate_label(file, token, &member);
+    return field_or_none(member.declaration);
   }
 
-  if (rs_punct_byte(file, before) == 64) {
+  if (resolver_punctuation_byte(file, before) == 64) {
     return 0;
   }
 
-  if (rs_is_word(file, token, "this")) {
-    return rs_this_struct(file);
+  if (resolver_is_word(file, token, "this")) {
+    return resolver_this_struct(file);
   }
 
-  return rs_lookup_name(file, token);
+  return resolver_lookup_name(file, token);
 }
 
-export fn res_decl_at(file: FileIndex*, offset: int64) -> Decl* {
-  var token: int64 = res_tok_at(file, offset);
-  var decl: Decl* = 0;
+export fn resolve_declaration_at(file: FileIndex*, offset: int64) -> Declaration* {
+  var token: int64 = resolve_token_at(file, offset);
+  var decl: Declaration* = 0;
   if (token >= 0) {
-    rs_begin_request(file, offset);
+    resolver_begin_request(file, offset);
     decl = decl_at_token(file, token);
-    rs_end_request();
+    resolver_end_request();
   }
 
   return decl;
 }
 
 fn dot_before_offset(file: FileIndex*, offset: int64) -> int64 {
-  var token: int64 = res_tok_at(file, offset);
-  var dot: int64 = rs_token_floor(file, offset - 1);
+  var token: int64 = resolve_token_at(file, offset);
+  var dot: int64 = resolver_token_floor(file, offset - 1);
   if (token >= 0) {
-    dot = rs_prev_token(file, token);
-  } else if (dot >= 0 && token_is_comment(&file->toks->items[dot])) {
-    dot = rs_prev_token(file, dot);
+    dot = resolver_previous_token(file, token);
+  } else if (dot >= 0 && token_is_comment(&file->tokens->items[dot])) {
+    dot = resolver_previous_token(file, dot);
   }
 
-  if (rs_is_member_dot(file, dot)) {
+  if (resolver_is_member_dot(file, dot)) {
     return dot;
   }
 
@@ -130,9 +129,9 @@ fn dot_before_offset(file: FileIndex*, offset: int64) -> int64 {
 fn push_file_decls(file: FileIndex*, out: Vec*, only_public: bool) {
   var decl_index: int64 = 0;
 
-  while (decl_index < file->decls->len) {
-    var decl: Decl* = (Decl*)vec_get(file->decls, decl_index);
-    var skip: bool = decl->kind == K_IMPL ||
+  while (decl_index < file->declarations->len) {
+    var decl: Declaration* = (Declaration*)vec_get(file->declarations, decl_index);
+    var skip: bool = decl->kind == KIND_IMPL ||
         (only_public && file->has_exports && !decl->exported);
     var child_index: int64 = 0;
 
@@ -140,8 +139,8 @@ fn push_file_decls(file: FileIndex*, out: Vec*, only_public: bool) {
       vec_push(out, (rawptr)decl);
     }
 
-    while (!skip && decl->kind == K_ENUM && child_index < decl->kids->len) {
-      vec_push(out, vec_get(decl->kids, child_index));
+    while (!skip && decl->kind == KIND_ENUM && child_index < decl->children->len) {
+      vec_push(out, vec_get(decl->children, child_index));
       child_index = child_index + 1;
     }
 
@@ -149,29 +148,29 @@ fn push_file_decls(file: FileIndex*, out: Vec*, only_public: bool) {
   }
 }
 
-fn push_children(decl: Decl*, out: Vec*) {
+fn push_children(decl: Declaration*, out: Vec*) {
   var index: int64 = 0;
-  while (index < decl->kids->len) {
-    vec_push(out, vec_get(decl->kids, index));
+  while (index < decl->children->len) {
+    vec_push(out, vec_get(decl->children, index));
     index = index + 1;
   }
 }
 
 fn push_type_functions(head: string, out: Vec*) {
-  var prefix: string = rs_arena_concat(head, "_");
-  var files: Vec* = rs_program_files();
+  var prefix: string = resolver_arena_concat(head, "_");
+  var files: Vec* = resolver_program_files();
   var file_index: int64 = 0;
 
   while (str_length(head) > 0 && file_index < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, file_index);
     var decl_index: int64 = 0;
-    while (decl_index < file->decls->len) {
-      var decl: Decl* = (Decl*)vec_get(file->decls, decl_index);
-      if ((decl->kind == K_FN || decl->kind == K_EXTERN_FN) &&
+    while (decl_index < file->declarations->len) {
+      var decl: Declaration* = (Declaration*)vec_get(file->declarations, decl_index);
+      if ((decl->kind == KIND_FUNCTION || decl->kind == KIND_EXTERN_FUNCTION) &&
           str_length(decl->name) > str_length(prefix) && str_has_prefix(decl->name, prefix)) {
         vec_push(out, (rawptr)decl);
-      } else if (decl->kind == K_IMPL &&
-                 str_equal(rs_type_head(decl->name), head)) {
+      } else if (decl->kind == KIND_IMPL &&
+                 str_equal(resolver_type_head(decl->name), head)) {
         push_children(decl, out);
       }
 
@@ -182,54 +181,54 @@ fn push_type_functions(head: string, out: Vec*) {
   }
 }
 
-fn collect_members(receiver: RsResult*, out: Vec*) {
-  var resolved: RsResult;
-  var wanted_kind: int32 = K_STRUCT;
+fn collect_members(receiver: ResolveResult*, out: Vec*) {
+  var resolved: ResolveResult;
+  var wanted_kind: int32 = KIND_STRUCT;
 
-  if (receiver->kind == RS_MODULE) {
+  if (receiver->kind == RESOLVE_MODULE) {
     push_file_decls(receiver->scope_file, out, true);
-  } else if (receiver->kind == RS_VALUE || receiver->kind == RS_TYPE) {
-    rs_resolve_type(receiver->scope_file, receiver->text, &resolved);
-    if (receiver->kind == RS_TYPE) {
-      wanted_kind = K_ENUM;
+  } else if (receiver->kind == RESOLVE_VALUE || receiver->kind == RESOLVE_TYPE) {
+    resolver_resolve_type(receiver->scope_file, receiver->text, &resolved);
+    if (receiver->kind == RESOLVE_TYPE) {
+      wanted_kind = KIND_ENUM;
     }
 
-    if (resolved.decl != 0 && resolved.decl->kind == wanted_kind) {
-      push_children(resolved.decl, out);
+    if (resolved.declaration != 0 && resolved.declaration->kind == wanted_kind) {
+      push_children(resolved.declaration, out);
     }
 
-    if (receiver->kind == RS_VALUE) {
-      push_type_functions(rs_type_head(resolved.text), out);
+    if (receiver->kind == RESOLVE_VALUE) {
+      push_type_functions(resolver_type_head(resolved.text), out);
     }
   }
 }
 
-export fn res_members(file: FileIndex*, offset: int64, out: Vec*) {
+export fn resolve_members(file: FileIndex*, offset: int64, out: Vec*) {
   if (file == 0) {
     return;
   }
 
-  rs_begin_request(file, offset);
+  resolver_begin_request(file, offset);
   var dot: int64 = dot_before_offset(file, offset);
   var start: int64 = -1;
   if (dot >= 0) {
-    rs_seen_from = rs_token_start(file, dot);
-    start = rs_chain_start(file, dot);
+    resolver_seen_from = resolver_token_start(file, dot);
+    start = resolver_chain_start(file, dot);
   }
 
   if (start >= 0) {
-    var receiver: RsResult;
-    rs_eval_chain(file, start, dot, &receiver);
+    var receiver: ResolveResult;
+    resolver_evaluate_chain(file, start, dot, &receiver);
     collect_members(&receiver, out);
   }
 
-  rs_end_request();
+  resolver_end_request();
 }
 
 fn has_name_from(out: Vec*, first_index: int64, name: string) -> bool {
   var index: int64 = first_index;
   while (index < out->len) {
-    if (str_equal(((Decl*)vec_get(out, index))->name, name)) {
+    if (str_equal(((Declaration*)vec_get(out, index))->name, name)) {
       return true;
     }
 
@@ -240,7 +239,7 @@ fn has_name_from(out: Vec*, first_index: int64, name: string) -> bool {
 }
 
 fn push_locals(file: FileIndex*, offset: int64, out: Vec*) {
-  var function_decl: Decl* = rs_function_at(file, offset);
+  var function_decl: Declaration* = resolver_function_at(file, offset);
   var first_local: int64 = out->len;
   var phase: int64 = 0;
 
@@ -252,9 +251,9 @@ fn push_locals(file: FileIndex*, offset: int64, out: Vec*) {
 
     var index: int64 = decls->len - 1;
     while (index >= 0) {
-      var candidate: Decl* = (Decl*)vec_get(decls, index);
-      if (candidate->vis_start >= 0 && candidate->vis_start <= offset &&
-          offset < candidate->vis_end &&
+      var candidate: Declaration* = (Declaration*)vec_get(decls, index);
+      if (candidate->visible_start >= 0 && candidate->visible_start <= offset &&
+          offset < candidate->visible_end &&
           !has_name_from(out, first_local, candidate->name)) {
         vec_push(out, (rawptr)candidate);
       }
@@ -266,11 +265,11 @@ fn push_locals(file: FileIndex*, offset: int64, out: Vec*) {
   }
 }
 
-fn push_generics(decl: Decl*, offset: int64, out: Vec*) {
+fn push_generics(decl: Declaration*, offset: int64, out: Vec*) {
   var index: int64 = 0;
   while (decl != 0 && index < decl->generics->len) {
-    var generic: Decl* = (Decl*)vec_get(decl->generics, index);
-    if (generic->vis_start <= offset && offset <= generic->vis_end &&
+    var generic: Declaration* = (Declaration*)vec_get(decl->generics, index);
+    if (generic->visible_start <= offset && offset <= generic->visible_end &&
         !vec_has(out, (rawptr)generic)) {
       vec_push(out, (rawptr)generic);
     }
@@ -287,13 +286,13 @@ fn push_imports(file: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*, level: in
     var module: FileIndex* = 0;
     var name_index: int64 = 0;
     if (str_length(import_info->alias) == 0) {
-      module = rs_file_for_path(import_info->resolved);
+      module = resolver_file_for_path(import_info->resolved);
     }
 
     while (module != 0 && level == 0 && name_index < import_info->names->len) {
-      var decl: Decl* = rs_name_in_file(
+      var decl: Declaration* = resolver_name_in_file(
         module,
-        ((Decl*)vec_get(import_info->names, name_index))->name,
+        ((Declaration*)vec_get(import_info->names, name_index))->name,
         false
       );
       if (decl != 0) {
@@ -314,23 +313,23 @@ fn push_imports(file: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*, level: in
   }
 }
 
-export fn res_visible(file: FileIndex*, offset: int64, out: Vec*) {
+export fn resolve_visible(file: FileIndex*, offset: int64, out: Vec*) {
   if (file == 0) {
     return;
   }
 
-  rs_begin_request(file, offset);
-  var function_decl: Decl* = rs_function_at(file, offset);
+  resolver_begin_request(file, offset);
+  var function_decl: Declaration* = resolver_function_at(file, offset);
   push_locals(file, offset, out);
   push_generics(function_decl, offset, out);
   if (function_decl != 0) {
     push_generics(function_decl->parent, offset, out);
   }
 
-  push_generics(rs_top_decl_at(file, offset), offset, out);
+  push_generics(resolver_top_declaration_at(file, offset), offset, out);
   push_file_decls(file, out, false);
 
-  rs_program_files();
+  resolver_program_files();
   var seen: Vec* = vec_new();
   var listed: Vec* = vec_new();
   var index: int64 = 0;
@@ -347,50 +346,50 @@ export fn res_visible(file: FileIndex*, offset: int64, out: Vec*) {
 
   vec_free(seen);
   vec_free(listed);
-  rs_end_request();
+  resolver_end_request();
 }
 
 fn open_call_paren(file: FileIndex*, start_token: int64, commas: int64*) -> int64 {
-  var opener: int64 = rs_enclosing_opener(file, start_token, commas);
-  if (opener >= 0 && rs_punct_byte(file, opener) == 40) {
+  var opener: int64 = resolver_enclosing_opener(file, start_token, commas);
+  if (opener >= 0 && resolver_punctuation_byte(file, opener) == 40) {
     return opener;
   }
 
   return -1;
 }
 
-export fn res_call_at(file: FileIndex*, offset: int64, arg_index: int64*) -> Decl* {
+export fn resolve_call_at(file: FileIndex*, offset: int64, arg_index: int64*) -> Declaration* {
   *arg_index = 0;
   if (file == 0) {
     return 0;
   }
 
-  rs_begin_request(file, offset);
-  var decl: Decl* = 0;
-  var start_token: int64 = rs_token_floor(file, offset - 1);
+  resolver_begin_request(file, offset);
+  var decl: Declaration* = 0;
+  var start_token: int64 = resolver_token_floor(file, offset - 1);
   var attempts: int64 = 0;
-  var callee: RsResult;
+  var callee: ResolveResult;
 
   while (decl == 0 && start_token >= 0 && attempts < 16) {
     var commas: int64 = 0;
     var open_paren: int64 = open_call_paren(file, start_token, &commas);
     if (open_paren >= 0) {
-      decl = rs_find_callee(file, open_paren, &commas, &callee);
+      decl = resolver_find_callee(file, open_paren, &commas, &callee);
     }
 
     if (decl != 0) {
       *arg_index = commas;
     }
 
-    start_token = rs_prev_token(file, open_paren);
+    start_token = resolver_previous_token(file, open_paren);
     attempts = attempts + 1;
   }
 
-  rs_end_request();
+  resolver_end_request();
   return decl;
 }
 
-export fn res_same(first: Decl*, second: Decl*) -> bool {
+export fn resolve_same(first: Declaration*, second: Declaration*) -> bool {
   return first != 0 && second != 0 &&
       first->name_start == second->name_start &&
       str_equal(first->file->path, second->file->path);

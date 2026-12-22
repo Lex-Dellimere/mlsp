@@ -1,4 +1,3 @@
-// keeps one FileIndex per file and follows imports
 import "std/mem";
 import "mfmt/base/text";
 import "mfmt/base/vec";
@@ -63,11 +62,11 @@ fn build_index(path: string, doc: Doc*) -> FileIndex* {
   var file: FileIndex* = 0;
 
   if (doc != 0) {
-    file = idx_parse(normal_path, doc_text(doc), doc->gen);
+    file = index_parse(normal_path, doc_text(doc), doc->generation);
   } else if (sys_is_file(normal_path)) {
     var contents: Buf* = sys_read_file(normal_path);
     if (contents != 0) {
-      file = idx_parse(normal_path, buf_view(contents), 0);
+      file = index_parse(normal_path, buf_view(contents), 0);
       buf_free(contents);
     }
   }
@@ -79,7 +78,7 @@ fn build_index(path: string, doc: Doc*) -> FileIndex* {
 fn rebuild_entry(entry: CacheEntry*, doc: Doc*) -> FileIndex* {
   var modified_time: int64 = sys_mtime(entry->file->path);
   var file: FileIndex* = build_index(entry->file->path, doc);
-  fi_free(entry->file);
+  file_index_free(entry->file);
   rebuild_epoch = rebuild_epoch + 1;
 
   if (file == 0) {
@@ -99,10 +98,10 @@ fn refresh_entry(entry: CacheEntry*) -> FileIndex* {
   var doc: Doc* = doc_by_path(entry->file->path);
   var want: int64 = 0;
   if (doc != 0) {
-    want = doc->gen;
+    want = doc->generation;
   }
 
-  if (want != entry->file->gen) {
+  if (want != entry->file->generation) {
     return rebuild_entry(entry, doc);
   }
 
@@ -119,7 +118,7 @@ fn refresh_entry(entry: CacheEntry*) -> FileIndex* {
   return rebuild_entry(entry, 0);
 }
 
-export fn idx_get(path: string) -> FileIndex* {
+export fn index_get(path: string) -> FileIndex* {
   init_store();
   var key: string = path_key(path);
   var entry: CacheEntry* = (CacheEntry*)map_get(cached_files, key);
@@ -179,7 +178,6 @@ fn real_path(path: string) -> string {
   return str_copy(path);
 }
 
-// the real path of base or base.mettle when it is a file, else an empty copy
 fn module_file(base: string) -> string {
   if (sys_is_file(base)) {
     return real_path(base);
@@ -200,10 +198,10 @@ fn module_file(base: string) -> string {
   return resolved;
 }
 
-// candidates holds one path per line
 fn add_candidate(candidates: Buf*, dir: string, relative: string, suffix: string) {
   buf_str(candidates, dir);
-  if (str_length(relative) > 0 && str_length(dir) > 0 && str_char_at(dir, str_length(dir) - 1) != 47) {
+  if (str_length(relative) > 0 && str_length(dir) > 0 &&
+      str_char_at(dir, str_length(dir) - 1) != 47) {
     buf_byte(candidates, 47);
   }
 
@@ -230,19 +228,19 @@ fn first_existing(candidates: Buf*) -> string {
 }
 
 fn add_std_candidates(candidates: Buf*, import_path: string) {
-  var std_dir: string = cfg_stdlib();
+  var std_dir: string = config_stdlib();
   if (str_length(std_dir) == 0 || !str_has_prefix(import_path, "std/")) {
     return;
   }
 
-  if (str_search_last_byte(import_path, 46) <= str_search_last_byte(import_path, 47) && !sys_is_windows()) {
+  if (str_search_last_byte(import_path, 46) <= str_search_last_byte(import_path, 47) &&
+      !sys_is_windows()) {
     add_candidate(candidates, std_dir, import_path, ".linux.mettle");
   }
 
   add_candidate(candidates, std_dir, import_path, "");
 }
 
-// mains is 0 unless the import is a bare package name
 fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import_path: string) {
   var trimmed: string = str_strip(line);
   var equals: int64 = str_search_byte(trimmed, 61);
@@ -304,7 +302,6 @@ fn add_dep_file(candidates: Buf*, mains: Buf*, dir: string, import_path: string)
   buf_free(src);
 }
 
-// the mettle.deps files from the importing file's folder up to the root
 fn add_deps(candidates: Buf*, mains: Buf*, from: string, import_path: string) {
   var real: string = real_path(from);
   var top: string = parent_dir(real);
@@ -336,7 +333,7 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
   add_candidate(candidates, dir, import_path, "");
   str_free(dir);
 
-  var import_dirs: Vec* = cfg_import_paths();
+  var import_dirs: Vec* = config_import_paths();
   var index: int64 = 0;
   while (import_dirs != 0 && index < import_dirs->len) {
     if (str_length(*(string*)vec_get(import_dirs, index)) > 0) {
@@ -346,8 +343,8 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
     index = index + 1;
   }
 
-  if (cfg_roots() != 0 && str_length(cfg_first_root()) > 0) {
-    add_candidate(candidates, cfg_first_root(), import_path, "");
+  if (config_roots() != 0 && str_length(config_first_root()) > 0) {
+    add_candidate(candidates, config_first_root(), import_path, "");
   }
 
   if (mains != 0) {
@@ -356,7 +353,6 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
   }
 }
 
-// the compiler's order: std, deps, own folder, include dirs, root, main
 fn find_import(from: string, import_path: string) -> string {
   if (str_length(import_path) == 0) {
     return str_copy("");
@@ -392,7 +388,7 @@ fn guard_matches(guard: string) -> bool {
   return str_length(guard) == 0 || str_equal(guard, "x86_64");
 }
 
-export fn idx_resolve_import(file: FileIndex*, import_entry: Import*) -> string {
+export fn index_resolve_import(file: FileIndex*, import_entry: Import*) -> string {
   if (str_length(import_entry->resolved) > 0 || !guard_matches(import_entry->guard)) {
     return import_entry->resolved;
   }
@@ -411,7 +407,7 @@ export fn idx_resolve_import(file: FileIndex*, import_entry: Import*) -> string 
 }
 
 fn follow_import(importer: FileIndex*, import_entry: Import*, seen: Map*) {
-  var path: string = idx_resolve_import(importer, import_entry);
+  var path: string = index_resolve_import(importer, import_entry);
   if (str_length(path) == 0) {
     if (guard_matches(import_entry->guard)) {
       program_missing = true;
@@ -426,7 +422,7 @@ fn follow_import(importer: FileIndex*, import_entry: Import*, seen: Map*) {
     return;
   }
 
-  var file: FileIndex* = idx_get(path);
+  var file: FileIndex* = index_get(path);
   if (file == 0) {
     str_free(import_entry->resolved);
     import_entry->resolved = str_copy("");
@@ -473,7 +469,6 @@ fn walk_program(root: FileIndex*) {
   program_walked_at = sys_now_ms();
 }
 
-// touching every file rebuilds the stale ones, which bumps the epoch
 fn program_is_fresh(root: FileIndex*) -> bool {
   if (program_root != root || program_epoch != rebuild_epoch) {
     return false;
@@ -485,14 +480,14 @@ fn program_is_fresh(root: FileIndex*) -> bool {
 
   var index: int64 = 1;
   while (index < program_list->len && program_epoch == rebuild_epoch) {
-    idx_get(((FileIndex*)vec_get(program_list, index))->path);
+    index_get(((FileIndex*)vec_get(program_list, index))->path);
     index = index + 1;
   }
 
   return program_epoch == rebuild_epoch;
 }
 
-export fn idx_program(file: FileIndex*) -> Vec* {
+export fn index_program(file: FileIndex*) -> Vec* {
   init_store();
   if (file == 0) {
     vec_clear(program_list);
@@ -561,7 +556,6 @@ fn swap_items(list: Vec*, first: int64, second: int64) {
   list->items[second] = held;
 }
 
-// shell sort of names with kinds moving along, bytewise by name
 fn sort_names(names: Vec*, kinds: Vec*) {
   var gap: int64 = names->len / 2;
   while (gap > 0) {
@@ -592,11 +586,11 @@ fn scan_dir(dir: string, depth: int64) {
   while (index < names->len) {
     var name: string* = (string*)vec_get(names, index);
     var kind: int64 = (int64)vec_get(kinds, index);
-    if (kind == ENT_FILE && str_has_suffix(*name, ".mettle")) {
+    if (kind == ENTRY_FILE && str_has_suffix(*name, ".mettle")) {
       var file_path: string = join_path(dir, *name);
       add_workspace_file(file_path);
       str_free(file_path);
-    } else if (kind == ENT_DIR && depth < 24 && !skip_dir(dir, *name)) {
+    } else if (kind == ENTRY_DIR && depth < 24 && !skip_dir(dir, *name)) {
       var sub: string = join_path(dir, *name);
       scan_dir(sub, depth + 1);
       str_free(sub);
@@ -611,12 +605,12 @@ fn scan_dir(dir: string, depth: int64) {
   vec_free(kinds);
 }
 
-export fn idx_workspace(out: Vec*) {
+export fn index_workspace(out: Vec*) {
   init_store();
   if (workspace_scanned_at < 0 || sys_now_ms() - workspace_scanned_at >= 5000) {
     workspace_stamp = workspace_stamp + 1;
     vec_clear(workspace_files);
-    var roots: Vec* = cfg_roots();
+    var roots: Vec* = config_roots();
     var index: int64 = 0;
     while (roots != 0 && index < roots->len) {
       scan_dir(*(string*)vec_get(roots, index), 0);
@@ -633,7 +627,7 @@ export fn idx_workspace(out: Vec*) {
   }
 }
 
-export fn idx_shutdown() {
+export fn index_shutdown() {
   if (cached_files == 0) {
     return;
   }
@@ -642,7 +636,7 @@ export fn idx_shutdown() {
   while (index < cached_files->capacity) {
     if (cached_files->used[index] != (uint8)0) {
       var entry: CacheEntry* = (CacheEntry*)cached_files->values[index];
-      fi_free(entry->file);
+      file_index_free(entry->file);
       str_free(entry->key);
       free(entry);
     }
