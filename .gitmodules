@@ -1,0 +1,3 @@
+[submodule "deps/mfmt"]
+	path = deps/mfmt
+	url = https://github.com/Lex-Dellimere/mfmt.git
