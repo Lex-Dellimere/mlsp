@@ -68,7 +68,7 @@ export struct Import {
 export struct FileIndex {
   path: string;
   text: string;
-  toks: Toks*;
+  toks: TokenList*;
   lines: Lines;
   gen: int64;
   has_exports: bool;
@@ -81,8 +81,8 @@ export struct FileIndex {
 
 export fn fi_new(path: string, text: string, generation: int64) -> FileIndex* {
   var file: FileIndex* = new FileIndex;
-  file->path = s_dup(path);
-  file->text = s_dup(text);
+  file->path = str_copy(path);
+  file->text = str_copy(text);
   file->toks = lex(file->text);
   lines_build(&file->lines, file->text);
   file->gen = generation;
@@ -99,7 +99,7 @@ export fn decl_new(file: FileIndex*, kind: int32) -> Decl* {
   var decl: Decl* = new Decl;
   decl->kind = kind;
   decl->file = file;
-  decl->name = sv(file->text.chars, 0);
+  decl->name = str_view(file->text.chars, 0);
   decl->sig = decl->name;
   decl->type_text = decl->name;
   decl->owner = decl->name;
@@ -116,10 +116,10 @@ export fn decl_new(file: FileIndex*, kind: int32) -> Decl* {
 
 export fn import_new(file: FileIndex*) -> Import* {
   var import_entry: Import* = new Import;
-  import_entry->path = sv(file->text.chars, 0);
+  import_entry->path = str_view(file->text.chars, 0);
   import_entry->alias = import_entry->path;
   import_entry->guard = import_entry->path;
-  import_entry->resolved = s_dup("");
+  import_entry->resolved = str_copy("");
   import_entry->names = vec_new();
   vec_push(file->imports, (rawptr)import_entry);
   return import_entry;
@@ -148,7 +148,7 @@ export fn fi_free(file: FileIndex*) {
   while (index < file->imports->len) {
     var import_entry: Import* = (Import*)vec_get(file->imports, index);
     vec_free(import_entry->names);
-    s_free(import_entry->resolved);
+    str_free(import_entry->resolved);
     free(import_entry);
     index = index + 1;
   }
@@ -158,13 +158,13 @@ export fn fi_free(file: FileIndex*) {
   vec_free(file->decls);
   vec_free(file->fns);
   map_free(file->names);
-  toks_free(file->toks);
+  token_list_free(file->toks);
   lines_free(&file->lines);
-  s_free(file->path);
-  s_free(file->text);
+  str_free(file->path);
+  str_free(file->text);
   free(file);
 }
 
 export fn decl_text(decl: Decl*, start: int64, end: int64) -> string {
-  return s_sub(decl->file->text, start, end);
+  return str_substring(decl->file->text, start, end);
 }

@@ -35,14 +35,14 @@ fn header_length(head: string) -> int64 {
   var length: int64 = (int64)head.length;
 
   while (line_start < length) {
-    var line_end: int64 = s_find_from(head, "\r\n", line_start);
+    var line_end: int64 = str_search_from(head, "\r\n", line_start);
     if (line_end < 0) {
       line_end = length;
     }
 
-    var line: string = s_sub(head, line_start, line_end);
-    if (s_starts_nocase(line, "content-length:")) {
-      return s_to_int(s_trim(s_from(line, 15)));
+    var line: string = str_substring(head, line_start, line_end);
+    if (str_has_prefix_ignore_case(line, "content-length:")) {
+      return str_to_int(str_strip(str_substring_from(line, 15)));
     }
 
     line_start = line_end + 2;
@@ -54,12 +54,12 @@ fn header_length(head: string) -> int64 {
 // the next complete message body, copied into body, false if none yet
 export fn rpc_next(body: Buf*) -> bool {
   var all: string = buf_view(input);
-  var header_end: int64 = s_find(all, "\r\n\r\n");
+  var header_end: int64 = str_search(all, "\r\n\r\n");
   if (header_end < 0) {
     return false;
   }
 
-  var len: int64 = header_length(s_sub(all, 0, header_end));
+  var len: int64 = header_length(str_substring(all, 0, header_end));
   var start: int64 = header_end + 4;
   if (len < 0) {
     rpc_consume(start);

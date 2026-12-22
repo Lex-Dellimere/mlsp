@@ -38,9 +38,9 @@ fn ff_edit(out: Buf*, d: Doc*, a: int64, b: int64, text: string) {
 }
 
 fn ff_line_end(s: string, i: int64) -> int64 {
-  var k: int64 = s_find_byte(s_from(s, i), 10);
+  var k: int64 = str_search_byte(str_substring_from(s, i), 10);
   if (k < 0) {
-    return slen(s);
+    return str_length(s);
   }
 
   return i + k + 1;
@@ -48,11 +48,11 @@ fn ff_line_end(s: string, i: int64) -> int64 {
 
 fn ff_line_start(s: string, e: int64, floor: int64) -> int64 {
   var k: int64 = e - 1;
-  if (s_at(s, k) == 10) {
+  if (str_char_at(s, k) == 10) {
     k = k - 1;
   }
 
-  while (k >= floor && s_at(s, k) != 10) {
+  while (k >= floor && str_char_at(s, k) != 10) {
     k = k - 1;
   }
 
@@ -62,10 +62,10 @@ fn ff_line_start(s: string, e: int64, floor: int64) -> int64 {
 // bytes of whole lines that both texts share at the start
 fn ff_head(a: string, b: string) -> int64 {
   var p: int64 = 0;
-  while (p < slen(a) && p < slen(b)) {
+  while (p < str_length(a) && p < str_length(b)) {
     var ea: int64 = ff_line_end(a, p);
     var eb: int64 = ff_line_end(b, p);
-    if (!s_eq(s_sub(a, p, ea), s_sub(b, p, eb))) {
+    if (!str_equal(str_substring(a, p, ea), str_substring(b, p, eb))) {
       break;
     }
 
@@ -77,12 +77,12 @@ fn ff_head(a: string, b: string) -> int64 {
 
 // bytes of whole lines that both texts share at the end, after floor
 fn ff_tail(a: string, b: string, floor: int64) -> int64 {
-  var ea: int64 = slen(a);
-  var eb: int64 = slen(b);
+  var ea: int64 = str_length(a);
+  var eb: int64 = str_length(b);
   while (ea > floor && eb > floor) {
     var sa: int64 = ff_line_start(a, ea, floor);
     var sb: int64 = ff_line_start(b, eb, floor);
-    if (!s_eq(s_sub(a, sa, ea), s_sub(b, sb, eb))) {
+    if (!str_equal(str_substring(a, sa, ea), str_substring(b, sb, eb))) {
       break;
     }
 
@@ -90,7 +90,7 @@ fn ff_tail(a: string, b: string, floor: int64) -> int64 {
     eb = sb;
   }
 
-  return slen(a) - ea;
+  return str_length(a) - ea;
 }
 
 export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
@@ -101,7 +101,7 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
   }
 
   var old: string = doc_text(d);
-  var fresh: Buf* = buf_new(slen(old) + 64);
+  var fresh: Buf* = buf_new(str_length(old) + 64);
   defer buf_free(fresh);
   if (fmt_text(old, fresh) != FMT_OK) {
     buf_str(out, "null");
@@ -109,15 +109,15 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
   }
 
   var now: string = buf_view(fresh);
-  if (s_eq(old, now)) {
+  if (str_equal(old, now)) {
     buf_str(out, "[]");
     return true;
   }
 
   var head: int64 = ff_head(old, now);
   var tail: int64 = ff_tail(old, now, head);
-  ff_edit(out, d, head, slen(old) - tail,
-          s_sub(now, head, slen(now) - tail));
+  ff_edit(out, d, head, str_length(old) - tail,
+          str_substring(now, head, str_length(now) - tail));
   return true;
 }
 
@@ -135,14 +135,14 @@ export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
   var re: int64 = 0;
 
   var old: string = doc_text(d);
-  var fresh: Buf* = buf_new(slen(old) + 64);
+  var fresh: Buf* = buf_new(str_length(old) + 64);
   defer buf_free(fresh);
   if (fmt_range(old, lo, hi, &rs, &re, fresh) != FMT_OK) {
     buf_str(out, "null");
     return true;
   }
 
-  if (s_eq(s_sub(old, rs, re), buf_view(fresh))) {
+  if (str_equal(str_substring(old, rs, re), buf_view(fresh))) {
     buf_str(out, "[]");
     return true;
   }

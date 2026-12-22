@@ -45,8 +45,8 @@ fn path_key(path: string) -> string {
   var key: string = sys_norm_path(path);
   if (sys_is_windows()) {
     var index: int64 = 0;
-    while (index < slen(key)) {
-      var byte: int32 = s_at(key, index);
+    while (index < str_length(key)) {
+      var byte: int32 = str_char_at(key, index);
       if (byte >= 65 && byte <= 90) {
         key.chars[index] = (uint8)(byte + 32);
       }
@@ -72,7 +72,7 @@ fn build_index(path: string, doc: Doc*) -> FileIndex* {
     }
   }
 
-  s_free(normal_path);
+  str_free(normal_path);
   return file;
 }
 
@@ -84,7 +84,7 @@ fn rebuild_entry(entry: CacheEntry*, doc: Doc*) -> FileIndex* {
 
   if (file == 0) {
     map_del(cached_files, entry->key);
-    s_free(entry->key);
+    str_free(entry->key);
     free(entry);
     return 0;
   }
@@ -124,14 +124,14 @@ export fn idx_get(path: string) -> FileIndex* {
   var key: string = path_key(path);
   var entry: CacheEntry* = (CacheEntry*)map_get(cached_files, key);
   if (entry != 0) {
-    s_free(key);
+    str_free(key);
     return refresh_entry(entry);
   }
 
   var modified_time: int64 = sys_mtime(path);
   var file: FileIndex* = build_index(path, doc_by_path(path));
   if (file == 0) {
-    s_free(key);
+    str_free(key);
     return 0;
   }
 
@@ -145,38 +145,38 @@ export fn idx_get(path: string) -> FileIndex* {
 }
 
 fn join_path(head: string, tail: string) -> string {
-  if (slen(head) == 0) {
-    return s_dup(tail);
+  if (str_length(head) == 0) {
+    return str_copy(tail);
   }
 
-  if (s_at(head, slen(head) - 1) == 47) {
-    return s_cat(head, tail);
+  if (str_char_at(head, str_length(head) - 1) == 47) {
+    return str_concat(head, tail);
   }
 
-  return s_cat3(head, "/", tail);
+  return str_concat3(head, "/", tail);
 }
 
 fn parent_dir(path: string) -> string {
-  var slash: int64 = s_rfind_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, 47);
   if (slash < 0) {
-    return s_dup(".");
+    return str_copy(".");
   }
 
   if (slash == 0) {
-    return s_dup("/");
+    return str_copy("/");
   }
 
-  return s_dup(s_sub(path, 0, slash));
+  return str_copy(str_substring(path, 0, slash));
 }
 
 fn real_path(path: string) -> string {
   var resolved: string = sys_realpath(path);
-  if (slen(resolved) > 0) {
+  if (str_length(resolved) > 0) {
     return resolved;
   }
 
-  s_free(resolved);
-  return s_dup(path);
+  str_free(resolved);
+  return str_copy(path);
 }
 
 // the real path of base or base.mettle when it is a file, else an empty copy
@@ -185,25 +185,25 @@ fn module_file(base: string) -> string {
     return real_path(base);
   }
 
-  if (s_ends(base, ".mettle")) {
-    return s_dup("");
+  if (str_has_suffix(base, ".mettle")) {
+    return str_copy("");
   }
 
-  var with_extension: string = s_cat(base, ".mettle");
-  var resolved: string = s_dup("");
+  var with_extension: string = str_concat(base, ".mettle");
+  var resolved: string = str_copy("");
   if (sys_is_file(with_extension)) {
-    s_free(resolved);
+    str_free(resolved);
     resolved = real_path(with_extension);
   }
 
-  s_free(with_extension);
+  str_free(with_extension);
   return resolved;
 }
 
 // candidates holds one path per line
 fn add_candidate(candidates: Buf*, dir: string, relative: string, suffix: string) {
   buf_str(candidates, dir);
-  if (slen(relative) > 0 && slen(dir) > 0 && s_at(dir, slen(dir) - 1) != 47) {
+  if (str_length(relative) > 0 && str_length(dir) > 0 && str_char_at(dir, str_length(dir) - 1) != 47) {
     buf_byte(candidates, 47);
   }
 
@@ -215,27 +215,27 @@ fn add_candidate(candidates: Buf*, dir: string, relative: string, suffix: string
 fn first_existing(candidates: Buf*) -> string {
   var text: string = buf_view(candidates);
   var start: int64 = 0;
-  while (start < slen(text)) {
-    var end: int64 = s_find_from(text, "\n", start);
-    var resolved: string = module_file(s_sub(text, start, end));
-    if (slen(resolved) > 0) {
+  while (start < str_length(text)) {
+    var end: int64 = str_search_from(text, "\n", start);
+    var resolved: string = module_file(str_substring(text, start, end));
+    if (str_length(resolved) > 0) {
       return resolved;
     }
 
-    s_free(resolved);
+    str_free(resolved);
     start = end + 1;
   }
 
-  return s_dup("");
+  return str_copy("");
 }
 
 fn add_std_candidates(candidates: Buf*, import_path: string) {
   var std_dir: string = cfg_stdlib();
-  if (slen(std_dir) == 0 || !s_starts(import_path, "std/")) {
+  if (str_length(std_dir) == 0 || !str_has_prefix(import_path, "std/")) {
     return;
   }
 
-  if (s_rfind_byte(import_path, 46) <= s_rfind_byte(import_path, 47) && !sys_is_windows()) {
+  if (str_search_last_byte(import_path, 46) <= str_search_last_byte(import_path, 47) && !sys_is_windows()) {
     add_candidate(candidates, std_dir, import_path, ".linux.mettle");
   }
 
@@ -244,28 +244,28 @@ fn add_std_candidates(candidates: Buf*, import_path: string) {
 
 // mains is 0 unless the import is a bare package name
 fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import_path: string) {
-  var trimmed: string = s_trim(line);
-  var equals: int64 = s_find_byte(trimmed, 61);
-  var slash: int64 = s_find_byte(import_path, 47);
+  var trimmed: string = str_strip(line);
+  var equals: int64 = str_search_byte(trimmed, 61);
+  var slash: int64 = str_search_byte(import_path, 47);
   var package: string = import_path;
-  var rest: string = s_sub(import_path, 0, 0);
+  var rest: string = str_substring(import_path, 0, 0);
   if (slash >= 0) {
-    package = s_sub(import_path, 0, slash);
-    rest = s_from(import_path, slash + 1);
+    package = str_substring(import_path, 0, slash);
+    rest = str_substring_from(import_path, slash + 1);
   }
 
-  var value: string = s_trim(s_from(trimmed, equals + 1));
-  if (equals < 0 || s_at(trimmed, 0) == 35 || slen(value) == 0) {
+  var value: string = str_strip(str_substring_from(trimmed, equals + 1));
+  if (equals < 0 || str_char_at(trimmed, 0) == 35 || str_length(value) == 0) {
     return;
   }
 
-  if (!s_eq(s_trim(s_sub(trimmed, 0, equals)), package)) {
+  if (!str_equal(str_strip(str_substring(trimmed, 0, equals)), package)) {
     return;
   }
 
-  var base: string = s_dup(value);
+  var base: string = str_copy(value);
   if (!sys_is_abs(value)) {
-    s_free(base);
+    str_free(base);
     base = join_path(dir, value);
   }
 
@@ -274,30 +274,30 @@ fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import
     add_candidate(mains, base, package, "");
   }
 
-  s_free(base);
+  str_free(base);
 }
 
 fn add_dep_file(candidates: Buf*, mains: Buf*, dir: string, import_path: string) {
-  var deps_path: string = s_cat(dir, "/mettle.deps");
+  var deps_path: string = str_concat(dir, "/mettle.deps");
   var src: Buf* = 0;
   if (sys_is_file(deps_path)) {
     src = sys_read_file(deps_path);
   }
 
-  s_free(deps_path);
+  str_free(deps_path);
   if (src == 0) {
     return;
   }
 
   var text: string = buf_view(src);
   var start: int64 = 0;
-  while (start < slen(text)) {
-    var end: int64 = s_find_from(text, "\n", start);
+  while (start < str_length(text)) {
+    var end: int64 = str_search_from(text, "\n", start);
     if (end < 0) {
-      end = slen(text);
+      end = str_length(text);
     }
 
-    add_dep_line(candidates, mains, s_sub(text, start, end), dir, import_path);
+    add_dep_line(candidates, mains, str_substring(text, start, end), dir, import_path);
     start = end + 1;
   }
 
@@ -313,20 +313,20 @@ fn add_deps(candidates: Buf*, mains: Buf*, from: string, import_path: string) {
 
   while (more) {
     add_dep_file(candidates, mains, folder, import_path);
-    var slash: int64 = s_rfind_byte(folder, 47);
-    more = slash > 0 && !(slash == 2 && s_at(folder, 1) == 58);
+    var slash: int64 = str_search_last_byte(folder, 47);
+    more = slash > 0 && !(slash == 2 && str_char_at(folder, 1) == 58);
     if (more) {
-      folder = s_sub(folder, 0, slash);
+      folder = str_substring(folder, 0, slash);
     }
   }
 
-  s_free(real);
-  s_free(top);
+  str_free(real);
+  str_free(top);
 }
 
 fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
   var mains: Buf* = 0;
-  if (s_find_byte(import_path, 47) < 0) {
+  if (str_search_byte(import_path, 47) < 0) {
     mains = buf_new(256);
   }
 
@@ -334,19 +334,19 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
 
   var dir: string = parent_dir(from);
   add_candidate(candidates, dir, import_path, "");
-  s_free(dir);
+  str_free(dir);
 
   var import_dirs: Vec* = cfg_import_paths();
   var index: int64 = 0;
   while (import_dirs != 0 && index < import_dirs->len) {
-    if (slen(*(string*)vec_get(import_dirs, index)) > 0) {
+    if (str_length(*(string*)vec_get(import_dirs, index)) > 0) {
       add_candidate(candidates, *(string*)vec_get(import_dirs, index), import_path, "");
     }
 
     index = index + 1;
   }
 
-  if (cfg_roots() != 0 && slen(cfg_first_root()) > 0) {
+  if (cfg_roots() != 0 && str_length(cfg_first_root()) > 0) {
     add_candidate(candidates, cfg_first_root(), import_path, "");
   }
 
@@ -358,8 +358,8 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
 
 // the compiler's order: std, deps, own folder, include dirs, root, main
 fn find_import(from: string, import_path: string) -> string {
-  if (slen(import_path) == 0) {
-    return s_dup("");
+  if (str_length(import_path) == 0) {
+    return str_copy("");
   }
 
   if (sys_is_abs(import_path)) {
@@ -369,8 +369,8 @@ fn find_import(from: string, import_path: string) -> string {
   var candidates: Buf* = buf_new(1024);
   add_std_candidates(candidates, import_path);
   var resolved: string = first_existing(candidates);
-  if (slen(resolved) == 0) {
-    s_free(resolved);
+  if (str_length(resolved) == 0) {
+    str_free(resolved);
     buf_clear(candidates);
     add_other_candidates(candidates, from, import_path);
     resolved = first_existing(candidates);
@@ -381,38 +381,38 @@ fn find_import(from: string, import_path: string) -> string {
 }
 
 fn guard_matches(guard: string) -> bool {
-  if (s_eq(guard, "windows")) {
+  if (str_equal(guard, "windows")) {
     return sys_is_windows();
   }
 
-  if (s_eq(guard, "linux") || s_eq(guard, "posix")) {
+  if (str_equal(guard, "linux") || str_equal(guard, "posix")) {
     return !sys_is_windows();
   }
 
-  return slen(guard) == 0 || s_eq(guard, "x86_64");
+  return str_length(guard) == 0 || str_equal(guard, "x86_64");
 }
 
 export fn idx_resolve_import(file: FileIndex*, import_entry: Import*) -> string {
-  if (slen(import_entry->resolved) > 0 || !guard_matches(import_entry->guard)) {
+  if (str_length(import_entry->resolved) > 0 || !guard_matches(import_entry->guard)) {
     return import_entry->resolved;
   }
 
   var import_path: string = sys_norm_path(import_entry->path);
   var resolved: string = find_import(file->path, import_path);
-  s_free(import_path);
-  if (slen(resolved) == 0) {
-    s_free(resolved);
+  str_free(import_path);
+  if (str_length(resolved) == 0) {
+    str_free(resolved);
     return import_entry->resolved;
   }
 
-  s_free(import_entry->resolved);
+  str_free(import_entry->resolved);
   import_entry->resolved = resolved;
   return resolved;
 }
 
 fn follow_import(importer: FileIndex*, import_entry: Import*, seen: Map*) {
   var path: string = idx_resolve_import(importer, import_entry);
-  if (slen(path) == 0) {
+  if (str_length(path) == 0) {
     if (guard_matches(import_entry->guard)) {
       program_missing = true;
     }
@@ -422,16 +422,16 @@ fn follow_import(importer: FileIndex*, import_entry: Import*, seen: Map*) {
 
   var key: string = path_key(path);
   if (map_has(seen, key)) {
-    s_free(key);
+    str_free(key);
     return;
   }
 
   var file: FileIndex* = idx_get(path);
   if (file == 0) {
-    s_free(import_entry->resolved);
-    import_entry->resolved = s_dup("");
+    str_free(import_entry->resolved);
+    import_entry->resolved = str_copy("");
     program_missing = true;
-    s_free(key);
+    str_free(key);
     return;
   }
 
@@ -459,9 +459,9 @@ fn walk_program(root: FileIndex*) {
   }
 
   var slot: int64 = 0;
-  while (slot < seen->cap) {
+  while (slot < seen->capacity) {
     if (seen->used[slot] != (uint8)0) {
-      s_free(seen->keys[slot]);
+      str_free(seen->keys[slot]);
     }
 
     slot = slot + 1;
@@ -510,7 +510,7 @@ export fn idx_program(file: FileIndex*) -> Vec* {
 fn add_workspace_file(path: string) {
   var entry: WorkspaceFile* = (WorkspaceFile*)map_get(workspace_pool, path);
   if (entry == 0) {
-    var copy: string = s_dup(path);
+    var copy: string = str_copy(path);
     entry = new WorkspaceFile;
     entry->path_chars = copy.chars;
     map_put(workspace_pool, copy, (rawptr)entry);
@@ -523,24 +523,24 @@ fn add_workspace_file(path: string) {
 }
 
 fn skip_dir(dir: string, name: string) -> bool {
-  if (s_at(name, 0) == 46 || s_eq(name, "node_modules")) {
+  if (str_char_at(name, 0) == 46 || str_equal(name, "node_modules")) {
     return true;
   }
 
-  if (!s_eq(name, "build")) {
+  if (!str_equal(name, "build")) {
     return false;
   }
 
   var marker: string = join_path(dir, "mbuild.mettle");
   var found: bool = sys_is_file(marker);
-  s_free(marker);
+  str_free(marker);
   return found;
 }
 
 fn name_less(left: string, right: string) -> bool {
-  var len: int64 = slen(left);
-  if (slen(right) < len) {
-    len = slen(right);
+  var len: int64 = str_length(left);
+  if (str_length(right) < len) {
+    len = str_length(right);
   }
 
   var order: int32 = 0;
@@ -552,7 +552,7 @@ fn name_less(left: string, right: string) -> bool {
     return order < 0;
   }
 
-  return slen(left) < slen(right);
+  return str_length(left) < str_length(right);
 }
 
 fn swap_items(list: Vec*, first: int64, second: int64) {
@@ -592,17 +592,17 @@ fn scan_dir(dir: string, depth: int64) {
   while (index < names->len) {
     var name: string* = (string*)vec_get(names, index);
     var kind: int64 = (int64)vec_get(kinds, index);
-    if (kind == ENT_FILE && s_ends(*name, ".mettle")) {
+    if (kind == ENT_FILE && str_has_suffix(*name, ".mettle")) {
       var file_path: string = join_path(dir, *name);
       add_workspace_file(file_path);
-      s_free(file_path);
+      str_free(file_path);
     } else if (kind == ENT_DIR && depth < 24 && !skip_dir(dir, *name)) {
       var sub: string = join_path(dir, *name);
       scan_dir(sub, depth + 1);
-      s_free(sub);
+      str_free(sub);
     }
 
-    s_free(*name);
+    str_free(*name);
     free(name);
     index = index + 1;
   }
@@ -639,11 +639,11 @@ export fn idx_shutdown() {
   }
 
   var index: int64 = 0;
-  while (index < cached_files->cap) {
+  while (index < cached_files->capacity) {
     if (cached_files->used[index] != (uint8)0) {
-      var entry: CacheEntry* = (CacheEntry*)cached_files->vals[index];
+      var entry: CacheEntry* = (CacheEntry*)cached_files->values[index];
       fi_free(entry->file);
-      s_free(entry->key);
+      str_free(entry->key);
       free(entry);
     }
 
@@ -651,10 +651,10 @@ export fn idx_shutdown() {
   }
 
   index = 0;
-  while (index < workspace_pool->cap) {
+  while (index < workspace_pool->capacity) {
     if (workspace_pool->used[index] != (uint8)0) {
-      free(((WorkspaceFile*)workspace_pool->vals[index])->path_chars);
-      free(workspace_pool->vals[index]);
+      free(((WorkspaceFile*)workspace_pool->values[index])->path_chars);
+      free(workspace_pool->values[index]);
     }
 
     index = index + 1;

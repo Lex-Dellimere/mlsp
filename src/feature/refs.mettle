@@ -35,9 +35,9 @@ fn rf_null(out: Buf*) -> bool {
 
 fn rf_job_new(d: Decl*) -> RfJob* {
   var j: RfJob* = new RfJob;
-  j->path = s_dup(d->file->path);
-  j->name = s_dup(d->name);
-  j->mname = s_dup(d->mname);
+  j->path = str_copy(d->file->path);
+  j->name = str_copy(d->name);
+  j->mname = str_copy(d->mname);
   j->start = d->name_start;
   j->is_ptr = d->is_ptr_method;
   j->local = d->kind == K_LOCAL || d->kind == K_PARAM ||
@@ -49,9 +49,9 @@ fn rf_job_new(d: Decl*) -> RfJob* {
 }
 
 fn rf_job_free(j: RfJob*) {
-  s_free(j->path);
-  s_free(j->name);
-  s_free(j->mname);
+  str_free(j->path);
+  str_free(j->name);
+  str_free(j->mname);
   free(j);
 }
 
@@ -60,12 +60,12 @@ fn rf_file_at(v: Vec*, i: int64) -> string {
 }
 
 fn rf_hidden(path: string) -> bool {
-  var k: int64 = s_rfind_byte(path, 47);
-  if (s_rfind_byte(path, 92) > k) {
-    k = s_rfind_byte(path, 92);
+  var k: int64 = str_search_last_byte(path, 47);
+  if (str_search_last_byte(path, 92) > k) {
+    k = str_search_last_byte(path, 92);
   }
 
-  return s_ends(path, ".mlsp.mettle") && s_at(path, k + 1) == 46;
+  return str_has_suffix(path, ".mlsp.mettle") && str_char_at(path, k + 1) == 46;
 }
 
 fn rf_add(v: Vec*, seen: Map*, path: string) {
@@ -73,7 +73,7 @@ fn rf_add(v: Vec*, seen: Map*, path: string) {
     return;
   }
 
-  var c: string = s_dup(path);
+  var c: string = str_copy(path);
   map_put(seen, c, (rawptr)c.chars);
   vec_push(v, (rawptr)c.chars);
 }
@@ -112,9 +112,9 @@ fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
 }
 
 fn rf_under(path: string, root: string) -> bool {
-  return slen(root) > 0 && slen(path) > slen(root) &&
-         sys_path_eq(s_sub(path, 0, slen(root)), root) &&
-         s_at(path, slen(root)) == 47;
+  return str_length(root) > 0 && str_length(path) > str_length(root) &&
+         sys_path_eq(str_substring(path, 0, str_length(root)), root) &&
+         str_char_at(path, str_length(root)) == 47;
 }
 
 fn rf_editable(path: string) -> bool {
@@ -122,7 +122,7 @@ fn rf_editable(path: string) -> bool {
 }
 
 fn rf_renamable(d: Decl*) -> bool {
-  return d != 0 && slen(d->name) > 0 && d->kind != K_IMPL &&
+  return d != 0 && str_length(d->name) > 0 && d->kind != K_IMPL &&
          d->kind != K_EXTERN_FN && d->kind != K_EXTERN_VAR &&
          rf_editable(d->file->path);
 }
@@ -136,11 +136,11 @@ fn rf_tail(is_ptr: bool) -> int64 {
 }
 
 fn rf_mstart(name: string, mname: string, is_ptr: bool) -> int64 {
-  return slen(name) - slen(mname) - rf_tail(is_ptr);
+  return str_length(name) - str_length(mname) - rf_tail(is_ptr);
 }
 
 fn rf_old_name(d: Decl*) -> string {
-  if (slen(d->mname) > 0) {
+  if (str_length(d->mname) > 0) {
     return d->mname;
   }
 
@@ -148,14 +148,14 @@ fn rf_old_name(d: Decl*) -> string {
 }
 
 fn rf_cursor_ok(d: Decl*, text: string) -> bool {
-  return s_eq(text, d->name) ||
-         (slen(d->mname) > 0 && s_eq(text, d->mname));
+  return str_equal(text, d->name) ||
+         (str_length(d->mname) > 0 && str_equal(text, d->mname));
 }
 
 fn rf_listed(list: string, s: string) -> bool {
-  var pad: string = s_cat3(" ", s, " ");
-  var r: bool = s_find(list, pad) >= 0;
-  s_free(pad);
+  var pad: string = str_concat3(" ", s, " ");
+  var r: bool = str_search(list, pad) >= 0;
+  str_free(pad);
   return r;
 }
 
@@ -170,54 +170,54 @@ fn rf_reserved(s: string) -> bool {
 }
 
 fn rf_new_ok(d: Decl*, new_name: string) -> bool {
-  return is_ident_name(new_name) && !rf_reserved(new_name) &&
-         !s_eq(new_name, rf_old_name(d));
+  return is_identifier_name(new_name) && !rf_reserved(new_name) &&
+         !str_equal(new_name, rf_old_name(d));
 }
 
 fn rf_is_method_of(j: RfJob*, text: string) -> bool {
-  return j->rename && j->owns_fns && slen(text) > slen(j->name) + 1 &&
-         s_starts(text, j->name) && s_at(text, slen(j->name)) == 95;
+  return j->rename && j->owns_fns && str_length(text) > str_length(j->name) + 1 &&
+         str_has_prefix(text, j->name) && str_char_at(text, str_length(j->name)) == 95;
 }
 
-fn rf_hit(j: RfJob*, fi: FileIndex*, t: Tok*, text: string) -> bool {
-  if (t->start == j->start && s_eq(fi->path, j->path)) {
+fn rf_hit(j: RfJob*, fi: FileIndex*, t: Token*, text: string) -> bool {
+  if (t->start == j->start && str_equal(fi->path, j->path)) {
     return j->decl_too;
   }
 
   var d: Decl* = res_decl_at(fi, t->start);
   if (rf_is_method_of(j, text)) {
-    return d != 0 && d->kind == K_FN && s_eq(d->owner, j->name);
+    return d != 0 && d->kind == K_FN && str_equal(d->owner, j->name);
   }
 
   return d != 0 && d->name_start == j->start &&
-         s_eq(d->file->path, j->path);
+         str_equal(d->file->path, j->path);
 }
 
 fn rf_wanted(j: RfJob*, text: string) -> bool {
-  return s_eq(text, j->name) ||
-         (slen(j->mname) > 0 && s_eq(text, j->mname)) ||
+  return str_equal(text, j->name) ||
+         (str_length(j->mname) > 0 && str_equal(text, j->mname)) ||
          rf_is_method_of(j, text);
 }
 
 fn rf_punct(fi: FileIndex*, i: int64, a: int32, b: int32) -> bool {
-  var tk: Toks* = fi->toks;
-  if (i < 0 || i >= tk->ncode) {
+  var tk: TokenList* = fi->toks;
+  if (i < 0 || i >= tk->code_count) {
     return false;
   }
 
-  var t: Tok* = &tk->t[tk->code[i]];
-  var c: int32 = s_at(fi->text, t->start);
-  return t->kind == T_PUNCT && t->len == 1 && (c == a || c == b);
+  var t: Token* = &tk->items[tk->code[i]];
+  var c: int32 = str_char_at(fi->text, t->start);
+  return t->kind == TOKEN_PUNCTUATION && t->len == 1 && (c == a || c == b);
 }
 
-fn rf_loose_key(j: RfJob*, fi: FileIndex*, i: int64, t: Tok*) -> bool {
+fn rf_loose_key(j: RfJob*, fi: FileIndex*, i: int64, t: Token*) -> bool {
   return j->rename && j->is_field && rf_punct(fi, i + 1, 58, 58) &&
          rf_punct(fi, i - 1, 123, 44) && res_decl_at(fi, t->start) == 0;
 }
 
 fn rf_new_text(j: RfJob*, nt: Buf*, text: string) {
-  if (slen(j->mname) > 0 && s_eq(text, j->name)) {
-    buf_str(nt, s_sub(j->name, 0, rf_mstart(j->name, j->mname, j->is_ptr)));
+  if (str_length(j->mname) > 0 && str_equal(text, j->name)) {
+    buf_str(nt, str_substring(j->name, 0, rf_mstart(j->name, j->mname, j->is_ptr)));
     buf_str(nt, j->newname);
     if (j->is_ptr) {
       buf_str(nt, "__ptr");
@@ -229,10 +229,10 @@ fn rf_new_text(j: RfJob*, nt: Buf*, text: string) {
   buf_str(nt, j->newname);
 }
 
-fn rf_emit(j: RfJob*, w: JW*, fi: FileIndex*, t: Tok*, text: string) {
+fn rf_emit(j: RfJob*, w: JW*, fi: FileIndex*, t: Token*, text: string) {
   var b: int64 = t->start + t->len;
   if (rf_is_method_of(j, text)) {
-    b = t->start + slen(j->name);
+    b = t->start + str_length(j->name);
   }
 
   if (!j->rename) {
@@ -259,33 +259,33 @@ fn rf_open(j: RfJob*, w: JW*, fi: FileIndex*) -> bool {
   var uri: string = path_to_uri(fi->path);
   jw_key(w, uri);
   jw_arr(w);
-  s_free(uri);
+  str_free(uri);
   return true;
 }
 
 fn rf_file(j: RfJob*, w: JW*, path: string) {
   var fi: FileIndex* = idx_get(path);
   var needle: string = j->name;
-  if (slen(j->mname) > 0) {
+  if (str_length(j->mname) > 0) {
     needle = j->mname;
   }
 
-  if (fi == 0 || s_find(fi->text, needle) < 0) {
+  if (fi == 0 || str_search(fi->text, needle) < 0) {
     return;
   }
 
-  var tk: Toks* = fi->toks;
+  var tk: TokenList* = fi->toks;
   var open: bool = false;
   var loose: bool = false;
   var i: int64 = 0;
-  while (i < tk->ncode && !j->bad) {
-    var t: Tok* = &tk->t[tk->code[i]];
+  while (i < tk->code_count && !j->bad) {
+    var t: Token* = &tk->items[tk->code[i]];
     i = i + 1;
-    if (t->kind != T_IDENT) {
+    if (t->kind != TOKEN_IDENTIFIER) {
       continue;
     }
 
-    var text: string = tok_text(fi->text, t);
+    var text: string = token_text(fi->text, t);
     if (!rf_wanted(j, text)) {
       continue;
     }
@@ -337,7 +337,7 @@ export fn feat_references(params: JNode*, out: Buf*) -> bool {
   var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
   var w: JW = jw_new(out);
   jw_arr(&w);
-  if (d != 0 && slen(d->name) > 0) {
+  if (d != 0 && str_length(d->name) > 0) {
     var j: RfJob* = rf_job_new(d);
     var ctx: JNode* = j_get(params, "context");
     j->decl_too = j_get(ctx, "includeDeclaration") == 0 ||
@@ -368,17 +368,17 @@ export fn feat_prepare_rename(params: JNode*, out: Buf*) -> bool {
     return rf_null(out);
   }
 
-  var t: Tok* = &fi->toks->t[ti];
-  var text: string = tok_text(fi->text, t);
+  var t: Token* = &fi->toks->items[ti];
+  var text: string = token_text(fi->text, t);
   if (!rf_cursor_ok(d, text)) {
     return rf_null(out);
   }
 
   var a: int64 = t->start;
   var b: int64 = a + t->len;
-  if (slen(d->mname) > 0 && s_eq(text, d->name)) {
+  if (str_length(d->mname) > 0 && str_equal(text, d->name)) {
     a = a + rf_mstart(d->name, d->mname, d->is_ptr_method);
-    b = a + slen(d->mname);
+    b = a + str_length(d->mname);
   }
 
   var w: JW = jw_new(out);
@@ -401,7 +401,7 @@ export fn feat_rename(params: JNode*, out: Buf*) -> bool {
   }
 
   if (ti < 0 || !rf_renamable(d) || !rf_new_ok(d, new_name) ||
-      !rf_cursor_ok(d, tok_text(fi->text, &fi->toks->t[ti]))) {
+      !rf_cursor_ok(d, token_text(fi->text, &fi->toks->items[ti]))) {
     return rf_null(out);
   }
 

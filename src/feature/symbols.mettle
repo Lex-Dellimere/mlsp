@@ -29,9 +29,9 @@ fn sy_squash(b: Buf*, s: string) {
   var gap: bool = false;
   var i: int64 = 0;
 
-  while (i < slen(s)) {
-    var c: int32 = s_at(s, i);
-    if (ch_space(c)) {
+  while (i < str_length(s)) {
+    var c: int32 = str_char_at(s, i);
+    if (char_is_space(c)) {
       gap = true;
     } else {
       if (gap && b->len > 0) {
@@ -47,16 +47,16 @@ fn sy_squash(b: Buf*, s: string) {
 }
 
 fn sy_word_at(s: string, i: int64, w: string) -> bool {
-  var n: int64 = slen(w);
-  if (i + n > slen(s) || !s_eq(s_sub(s, i, i + n), w)) {
+  var n: int64 = str_length(w);
+  if (i + n > str_length(s) || !str_equal(str_substring(s, i, i + n), w)) {
     return false;
   }
 
-  if (i > 0 && ch_ident(s_at(s, i - 1))) {
+  if (i > 0 && char_is_identifier(str_char_at(s, i - 1))) {
     return false;
   }
 
-  return i + n >= slen(s) || !ch_ident(s_at(s, i + n));
+  return i + n >= str_length(s) || !char_is_identifier(str_char_at(s, i + n));
 }
 
 fn sy_name(b: Buf*, d: Decl*) {
@@ -67,15 +67,15 @@ fn sy_name(b: Buf*, d: Decl*) {
   }
 
   var i: int64 = 0;
-  while (i < slen(d->sig) && !sy_word_at(d->sig, i, "impl")) {
+  while (i < str_length(d->sig) && !sy_word_at(d->sig, i, "impl")) {
     i = i + 1;
   }
 
-  if (i >= slen(d->sig)) {
+  if (i >= str_length(d->sig)) {
     i = 0;
   }
 
-  sy_squash(b, s_from(d->sig, i));
+  sy_squash(b, str_substring_from(d->sig, i));
 }
 
 fn sy_name_range(d: Decl*) -> SyRange {
@@ -170,13 +170,13 @@ fn sy_low(c: int32) -> int32 {
 
 fn sy_has(name: string, q: string) -> bool {
   var i: int64 = 0;
-  while (i + slen(q) <= slen(name)) {
+  while (i + str_length(q) <= str_length(name)) {
     var k: int64 = 0;
-    while (k < slen(q) && sy_low(s_at(name, i + k)) == sy_low(s_at(q, k))) {
+    while (k < str_length(q) && sy_low(str_char_at(name, i + k)) == sy_low(str_char_at(q, k))) {
       k = k + 1;
     }
 
-    if (k == slen(q)) {
+    if (k == str_length(q)) {
       return true;
     }
 
@@ -238,7 +238,7 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
   var w: JW = jw_new(out);
   jw_arr(&w);
 
-  if (slen(q) > 0) {
+  if (str_length(q) > 0) {
     var tmp: Buf* = buf_new(256);
     defer buf_free(tmp);
     var paths: Vec* = vec_new();
@@ -276,7 +276,7 @@ fn sy_fold_add(f: SyFold*, a: int64, b: int64, kind: int32) {
 fn sy_first_on_line(fi: FileIndex*, line: int64, off: int64) -> bool {
   var i: int64 = fi->lines.starts[line];
   while (i < off) {
-    if (!ch_space(s_at(fi->text, i))) {
+    if (!char_is_space(str_char_at(fi->text, i))) {
       return false;
     }
 
@@ -305,7 +305,7 @@ fn sy_pair_kind(c: int32) -> int32 {
 
 // an opener is a line number times 4 plus its kind
 fn sy_close(f: SyFold*, fi: FileIndex*, stack: Vec*, depth: int64*, k: int32,
-            t: Tok*) {
+            t: Token*) {
   var line: int64 = line_of(&fi->lines, t->start);
   var last: int64 = line;
   if (sy_first_on_line(fi, line, t->start)) {
@@ -324,19 +324,19 @@ fn sy_close(f: SyFold*, fi: FileIndex*, stack: Vec*, depth: int64*, k: int32,
 }
 
 fn sy_pairs(f: SyFold*, fi: FileIndex*) {
-  var ts: Toks* = fi->toks;
+  var ts: TokenList* = fi->toks;
   var stack: Vec* = vec_new();
   var depth: int64[3];
   var i: int64 = 0;
 
-  while (i < ts->ncode) {
-    var t: Tok* = &ts->t[ts->code[i]];
+  while (i < ts->code_count) {
+    var t: Token* = &ts->items[ts->code[i]];
     i = i + 1;
-    if (t->kind != T_PUNCT || t->len != 1 || (t->flags & F_INTERP) != 0) {
+    if (t->kind != TOKEN_PUNCTUATION || t->len != 1 || (t->flags & FLAG_INTERPOLATION) != 0) {
       continue;
     }
 
-    var c: int32 = s_at(fi->text, t->start);
+    var c: int32 = str_char_at(fi->text, t->start);
     var k: int32 = sy_pair_kind(c);
     if (k < 0) {
       continue;
@@ -354,20 +354,20 @@ fn sy_pairs(f: SyFold*, fi: FileIndex*) {
 }
 
 fn sy_comments(f: SyFold*, fi: FileIndex*) {
-  var ts: Toks* = fi->toks;
+  var ts: TokenList* = fi->toks;
   var run_a: int64 = -1;
   var run_b: int64 = -2;
   var i: int64 = 0;
 
-  while (i < ts->n) {
-    var t: Tok* = &ts->t[i];
+  while (i < ts->count) {
+    var t: Token* = &ts->items[i];
     i = i + 1;
-    if (t->kind != T_BLOCK_COMMENT && t->kind != T_LINE_COMMENT) {
+    if (t->kind != TOKEN_BLOCK_COMMENT && t->kind != TOKEN_LINE_COMMENT) {
       continue;
     }
 
     var line: int64 = line_of(&fi->lines, t->start);
-    if (t->kind == T_BLOCK_COMMENT) {
+    if (t->kind == TOKEN_BLOCK_COMMENT) {
       var last: int64 = line_of(&fi->lines, t->start + t->len - 1);
       sy_fold_add(f, line, last, SY_FOLD_COMMENT);
     } else if (sy_first_on_line(fi, line, t->start)) {
@@ -384,12 +384,12 @@ fn sy_comments(f: SyFold*, fi: FileIndex*) {
 }
 
 // the index of the last token that starts at or before off
-fn sy_tok_at(ts: Toks*, off: int64) -> int64 {
+fn sy_tok_at(ts: TokenList*, off: int64) -> int64 {
   var lo: int64 = 0;
-  var hi: int64 = ts->n - 1;
+  var hi: int64 = ts->count - 1;
   while (lo < hi) {
     var mid: int64 = (lo + hi + 1) / 2;
-    if (ts->t[mid].start <= off) {
+    if (ts->items[mid].start <= off) {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -400,13 +400,13 @@ fn sy_tok_at(ts: Toks*, off: int64) -> int64 {
 }
 
 fn sy_import_line(fi: FileIndex*, im: Import*) -> int64 {
-  var ts: Toks* = fi->toks;
+  var ts: TokenList* = fi->toks;
   var at: int64 = sy_tok_at(ts, im->str_start);
   var stop: int64 = at - 2 * im->names->len - 8;
   var j: int64 = at;
   while (j >= 0 && j >= stop) {
-    var t: Tok* = &ts->t[j];
-    if (t->kind == T_IDENT && s_eq(tok_text(fi->text, t), "import")) {
+    var t: Token* = &ts->items[j];
+    if (t->kind == TOKEN_IDENTIFIER && str_equal(token_text(fi->text, t), "import")) {
       return line_of(&fi->lines, t->start);
     }
 

@@ -131,13 +131,13 @@ fn parser_string(parser: JParser*) -> string {
 
   if (parser->offset >= parser->length) {
     parser->bad = true;
-    return sv(parser->bytes, 0);
+    return str_view(parser->bytes, 0);
   }
 
   var end: int64 = parser->offset;
   parser->offset = parser->offset + 1;
   if (plain) {
-    return sv(&parser->bytes[start], end - start);
+    return str_view(&parser->bytes[start], end - start);
   }
 
   var out: uint8* = (uint8*)arena_alloc(parser->arena, end - start + 1);
@@ -194,7 +194,7 @@ fn parser_string(parser: JParser*) -> string {
     }
   }
 
-  return sv(out, written);
+  return str_view(out, written);
 }
 
 fn node_append(parent: JNode*, child: JNode*) {
@@ -325,7 +325,7 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
     return parser_node(parser, J_NULL);
   }
 
-  if (lead == 45 || ch_digit(lead)) {
+  if (lead == 45 || char_is_digit(lead)) {
     var num: JNode* = parser_node(parser, J_NUM);
     var start: int64 = parser->offset;
     var negative: bool = false;
@@ -336,14 +336,14 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
     }
 
     var value: int64 = 0;
-    while (parser->offset < parser->length && ch_digit((int32)parser->bytes[parser->offset])) {
+    while (parser->offset < parser->length && char_is_digit((int32)parser->bytes[parser->offset])) {
       value = value * 10 + (int64)((int32)parser->bytes[parser->offset] - 48);
       parser->offset = parser->offset + 1;
     }
 
     while (parser->offset < parser->length) {
       var code: int32 = (int32)parser->bytes[parser->offset];
-      if (ch_digit(code) || code == 46 || code == 101 || code == 69 || code == 43 || code == 45) {
+      if (char_is_digit(code) || code == 46 || code == 101 || code == 69 || code == 43 || code == 45) {
         parser->offset = parser->offset + 1;
       } else {
         break;
@@ -355,7 +355,7 @@ fn parser_value(parser: JParser*, depth: int32) -> JNode* {
     }
 
     num->num = value;
-    num->s = sv(&parser->bytes[start], parser->offset - start);
+    num->s = str_view(&parser->bytes[start], parser->offset - start);
     return num;
   }
 
@@ -386,7 +386,7 @@ export fn j_get(object: JNode*, key: string) -> JNode* {
 
   var child: JNode* = object->first;
   while (child != 0) {
-    if (s_eq(child->key, key)) {
+    if (str_equal(child->key, key)) {
       return child;
     }
 

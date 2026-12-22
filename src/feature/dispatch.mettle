@@ -9,59 +9,59 @@ import "mlsp/feature/hints";
 import "mlsp/feature/format";
 
 fn doc_request(name: string, params: JNode*, out: Buf*) -> bool {
-  if (s_eq(name, "documentSymbol")) {
+  if (str_equal(name, "documentSymbol")) {
     return feat_document_symbol(params, out);
   }
 
-  if (s_eq(name, "foldingRange")) {
+  if (str_equal(name, "foldingRange")) {
     return feat_folding_range(params, out);
   }
 
-  if (s_eq(name, "definition")) {
+  if (str_equal(name, "definition")) {
     return feat_definition(params, out);
   }
 
-  if (s_eq(name, "hover")) {
+  if (str_equal(name, "hover")) {
     return feat_hover(params, out);
   }
 
-  if (s_eq(name, "documentHighlight")) {
+  if (str_equal(name, "documentHighlight")) {
     return feat_document_highlight(params, out);
   }
 
-  if (s_eq(name, "references")) {
+  if (str_equal(name, "references")) {
     return feat_references(params, out);
   }
 
-  if (s_eq(name, "prepareRename")) {
+  if (str_equal(name, "prepareRename")) {
     return feat_prepare_rename(params, out);
   }
 
-  if (s_eq(name, "rename")) {
+  if (str_equal(name, "rename")) {
     return feat_rename(params, out);
   }
 
-  if (s_eq(name, "completion")) {
+  if (str_equal(name, "completion")) {
     return feat_completion(params, out);
   }
 
-  if (s_eq(name, "signatureHelp")) {
+  if (str_equal(name, "signatureHelp")) {
     return feat_signature_help(params, out);
   }
 
-  if (s_eq(name, "inlayHint")) {
+  if (str_equal(name, "inlayHint")) {
     return feat_inlay_hint(params, out);
   }
 
-  if (s_eq(name, "codeAction")) {
+  if (str_equal(name, "codeAction")) {
     return feat_code_action(params, out);
   }
 
-  if (s_eq(name, "formatting")) {
+  if (str_equal(name, "formatting")) {
     return feat_formatting(params, out);
   }
 
-  if (s_eq(name, "rangeFormatting")) {
+  if (str_equal(name, "rangeFormatting")) {
     return feat_range_formatting(params, out);
   }
 
@@ -104,11 +104,11 @@ export fn feature_capabilities(w: JW*) {
 }
 
 export fn feature_request(meth: string, params: JNode*, out: Buf*) -> bool {
-  if (s_starts(meth, "textDocument/")) {
-    return doc_request(s_from(meth, 13), params, out);
+  if (str_has_prefix(meth, "textDocument/")) {
+    return doc_request(str_substring_from(meth, 13), params, out);
   }
 
-  if (s_eq(meth, "workspace/symbol")) {
+  if (str_equal(meth, "workspace/symbol")) {
     return feat_workspace_symbol(params, out);
   }
 

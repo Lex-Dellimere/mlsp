@@ -23,36 +23,36 @@ fn arg(argv: cstring*, index: int32) -> string {
     length = length + 1;
   }
 
-  return sv(bytes, length);
+  return str_view(bytes, length);
 }
 
 fn say(text: string) {
-  sys_write_all(1, text.chars, slen(text));
+  sys_write_all(1, text.chars, str_length(text));
 }
 
 fn replace_all(text: string, from: string, to: string) -> Buf* {
-  var buf: Buf* = buf_new(slen(text) + 64);
+  var buf: Buf* = buf_new(str_length(text) + 64);
   var cursor: int64 = 0;
 
   while (true) {
-    var found: int64 = s_find_from(text, from, cursor);
+    var found: int64 = str_search_from(text, from, cursor);
     if (found < 0) {
       break;
     }
 
-    buf_str(buf, s_sub(text, cursor, found));
+    buf_str(buf, str_substring(text, cursor, found));
     buf_str(buf, to);
-    cursor = found + slen(from);
+    cursor = found + str_length(from);
   }
 
-  buf_str(buf, s_from(text, cursor));
+  buf_str(buf, str_substring_from(text, cursor));
   return buf;
 }
 
 fn send(session: Session*, body: string) {
-  var buf: Buf* = buf_new(slen(body) + 64);
+  var buf: Buf* = buf_new(str_length(body) + 64);
   buf_str(buf, "Content-Length: ");
-  buf_int(buf, slen(body));
+  buf_int(buf, str_length(body));
   buf_str(buf, "\r\n\r\n");
   buf_str(buf, body);
 
@@ -75,12 +75,12 @@ fn next_message(session: Session*, timeout_ms: int64) -> string {
   var deadline: int64 = sys_now_ms() + timeout_ms;
   while (true) {
     var all: string = buf_view(session->input);
-    var header_end: int64 = s_find(all, "\r\n\r\n");
+    var header_end: int64 = str_search(all, "\r\n\r\n");
     if (header_end >= 0) {
-      var len: int64 = s_to_int(s_trim(s_sub(all, 16, header_end)));
+      var len: int64 = str_to_int(str_strip(str_substring(all, 16, header_end)));
       var start: int64 = header_end + 4;
       if (session->input->len - start >= len) {
-        var msg: string = s_dup(s_sub(all, start, start + len));
+        var msg: string = str_copy(str_substring(all, start, start + len));
         var rest: int64 = session->input->len - start - len;
         memmove(session->input->data, &session->input->data[start + len], rest);
         session->input->len = rest;
@@ -89,12 +89,12 @@ fn next_message(session: Session*, timeout_ms: int64) -> string {
     }
 
     if (session->dead) {
-      return s_dup("");
+      return str_copy("");
     }
 
     var left: int64 = deadline - sys_now_ms();
     if (left <= 0) {
-      return s_dup("");
+      return str_copy("");
     }
 
     var fds: int32[2];
@@ -117,7 +117,7 @@ fn next_message(session: Session*, timeout_ms: int64) -> string {
     }
   }
 
-  return s_dup("");
+  return str_copy("");
 }
 
 fn record(session: Session*, msg: string) {
@@ -136,12 +136,12 @@ fn take(session: Session*, msg: string, id: int64) -> bool {
   if (root != 0) {
     var response_id: JNode* = j_get(root, "id");
     var method_name: string = j_str(root, "method");
-    if (response_id != 0 && slen(method_name) == 0) {
+    if (response_id != 0 && str_length(method_name) == 0) {
       record(session, msg);
       answered = response_id->num == id;
-    } else if (s_eq(method_name, "textDocument/publishDiagnostics")) {
+    } else if (str_equal(method_name, "textDocument/publishDiagnostics")) {
       var box: string* = (string*)must_alloc(16);
-      *box = s_dup(msg);
+      *box = str_copy(msg);
       vec_push(session->diagnostics, box);
     }
   }
@@ -154,13 +154,13 @@ fn wait_response(session: Session*, id: int64) -> bool {
   var deadline: int64 = sys_now_ms() + 20000;
   while (sys_now_ms() < deadline) {
     var msg: string = next_message(session, deadline - sys_now_ms());
-    if (slen(msg) == 0) {
-      s_free(msg);
+    if (str_length(msg) == 0) {
+      str_free(msg);
       return false;
     }
 
     var done: bool = take(session, msg, id);
-    s_free(msg);
+    str_free(msg);
     if (done) {
       return true;
     }
@@ -173,13 +173,13 @@ fn wait_diagnostics(session: Session*, count: int64) -> bool {
   var deadline: int64 = sys_now_ms() + 30000;
   while (session->diagnostics->len < count && sys_now_ms() < deadline) {
     var msg: string = next_message(session, deadline - sys_now_ms());
-    if (slen(msg) == 0) {
-      s_free(msg);
+    if (str_length(msg) == 0) {
+      str_free(msg);
       break;
     }
 
     take(session, msg, -1);
-    s_free(msg);
+    str_free(msg);
   }
 
   var ok: bool = session->diagnostics->len >= count;
@@ -207,19 +207,19 @@ fn expand_fix(text: string, fixtures: string, wine: bool) -> Buf* {
     return replace_all(text, "$FIX", fixtures);
   }
 
-  var drive: string = s_cat("Z:", fixtures);
-  var uri: string = s_cat("file:///", drive);
+  var drive: string = str_concat("Z:", fixtures);
+  var uri: string = str_concat("file:///", drive);
   var first: Buf* = replace_all(text, "file://$FIX", uri);
   var second: Buf* = replace_all(buf_view(first), "$FIX", drive);
   buf_free(first);
-  s_free(uri);
-  s_free(drive);
+  str_free(uri);
+  str_free(drive);
   return second;
 }
 
 fn run_session(server: string, root: string, name: string, bless: bool) -> bool {
-  var wine: bool = s_ends(server, ".exe");
-  var fixtures: string = s_cat(root, "/tests/fixtures");
+  var wine: bool = str_has_suffix(server, ".exe");
+  var fixtures: string = str_concat(root, "/tests/fixtures");
   var session_path: Buf* = buf_new(256);
   defer buf_free(session_path);
 
@@ -261,7 +261,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
   session.diagnostics = vec_new();
   session.fixtures = fixtures;
   if (wine) {
-    session.fixtures = s_cat("/Z:", fixtures);
+    session.fixtures = str_concat("/Z:", fixtures);
   }
 
   session.dead = false;
@@ -274,18 +274,18 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
   var ok: bool = true;
   var text: string = buf_view(script);
   var line_start: int64 = 0;
-  var length: int64 = slen(text);
+  var length: int64 = str_length(text);
   var arena: Arena* = arena_init(65536);
 
   while (line_start < length && ok) {
-    var line_end: int64 = s_find_from(text, "\n", line_start);
+    var line_end: int64 = str_search_from(text, "\n", line_start);
     if (line_end < 0) {
       line_end = length;
     }
 
-    var line: string = s_trim(s_sub(text, line_start, line_end));
+    var line: string = str_strip(str_substring(text, line_start, line_end));
     line_start = line_end + 1;
-    if (slen(line) == 0 || s_starts(line, "//")) {
+    if (str_length(line) == 0 || str_has_prefix(line, "//")) {
       continue;
     }
 
@@ -309,7 +309,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
 
     send(&session, line);
     var id: JNode* = j_get(request, "id");
-    if (id != 0 && slen(j_str(request, "method")) > 0) {
+    if (id != 0 && str_length(j_str(request, "method")) > 0) {
       if (!wait_response(&session, id->num)) {
         buf_str(session.output, "timeout waiting for a response\n");
         ok = false;
@@ -353,7 +353,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
     return false;
   }
 
-  if (!s_eq(buf_view(want), buf_view(session.output))) {
+  if (!str_equal(buf_view(want), buf_view(session.output))) {
     show_difference(buf_view(want), buf_view(session.output));
     var actual_path: Buf* = buf_new(256);
     buf_str(actual_path, buf_view(expected_path));
@@ -374,19 +374,19 @@ fn show_difference(want: string, got: string) {
   var line: int64 = 1;
 
   while (true) {
-    var want_end: int64 = s_find_from(want, "\n", want_start);
-    var got_end: int64 = s_find_from(got, "\n", got_start);
+    var want_end: int64 = str_search_from(want, "\n", want_start);
+    var got_end: int64 = str_search_from(got, "\n", got_start);
     if (want_end < 0) {
-      want_end = slen(want);
+      want_end = str_length(want);
     }
 
     if (got_end < 0) {
-      got_end = slen(got);
+      got_end = str_length(got);
     }
 
-    var want_line: string = s_sub(want, want_start, want_end);
-    var got_line: string = s_sub(got, got_start, got_end);
-    if (!s_eq(want_line, got_line)) {
+    var want_line: string = str_substring(want, want_start, want_end);
+    var got_line: string = str_substring(got, got_start, got_end);
+    if (!str_equal(want_line, got_line)) {
       var report: Buf* = buf_new(64);
       buf_str(report, "  line ");
       buf_int(report, line);
@@ -401,7 +401,7 @@ fn show_difference(want: string, got: string) {
       return;
     }
 
-    if (want_end >= slen(want) || got_end >= slen(got)) {
+    if (want_end >= str_length(want) || got_end >= str_length(got)) {
       return;
     }
 
@@ -419,12 +419,12 @@ fn main(argc: int32, argv: cstring*) -> int32 {
 
   var server: string = sys_realpath(arg(argv, 1));
   var root: string = sys_getenv("MBUILD_ROOT");
-  if (slen(root) == 0) {
+  if (str_length(root) == 0) {
     root = sys_cwd();
   }
 
   var bless_env: string = sys_getenv("MLSP_BLESS");
-  var bless: bool = slen(bless_env) > 0;
+  var bless: bool = str_length(bless_env) > 0;
 
   var names: Vec* = vec_new();
   if (argc > 2) {
@@ -436,7 +436,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
       index = index + 1;
     }
   } else {
-    var dir: string = s_cat(root, "/tests/sessions");
+    var dir: string = str_concat(root, "/tests/sessions");
     var all: Vec* = vec_new();
     var kinds: Vec* = vec_new();
     sys_list_dir(dir, all, kinds);
@@ -444,8 +444,8 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     var index: int64 = 0;
     while (index < all->len) {
       var entry: string* = (string*)vec_get(all, index);
-      if (s_ends(*entry, ".jsonl")) {
-        *entry = s_sub(*entry, 0, slen(*entry) - 6);
+      if (str_has_suffix(*entry, ".jsonl")) {
+        *entry = str_substring(*entry, 0, str_length(*entry) - 6);
         vec_push(names, entry);
       }
 
@@ -508,13 +508,13 @@ fn sort_names(names: Vec*) {
 
 fn str_less(left: string, right: string) -> bool {
   var index: int64 = 0;
-  while (index < slen(left) && index < slen(right)) {
-    if (s_at(left, index) != s_at(right, index)) {
-      return s_at(left, index) < s_at(right, index);
+  while (index < str_length(left) && index < str_length(right)) {
+    if (str_char_at(left, index) != str_char_at(right, index)) {
+      return str_char_at(left, index) < str_char_at(right, index);
     }
 
     index = index + 1;
   }
 
-  return slen(left) < slen(right);
+  return str_length(left) < str_length(right);
 }

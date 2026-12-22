@@ -44,20 +44,20 @@ fn hex_digit(code: int32) -> int32 {
 
 // a malloc path for a file uri, or an empty string
 export fn uri_to_path(uri: string) -> string {
-  if (!s_starts(uri, "file://")) {
-    return s_dup("");
+  if (!str_has_prefix(uri, "file://")) {
+    return str_copy("");
   }
 
-  var rest: string = s_from(uri, 7);
+  var rest: string = str_substring_from(uri, 7);
   var buf: Buf* = buf_new((int64)rest.length + 1);
   var index: int64 = 0;
   var length: int64 = (int64)rest.length;
 
   while (index < length) {
-    var code: int32 = s_at(rest, index);
+    var code: int32 = str_char_at(rest, index);
     if (code == 37 && index + 2 < length) {
-      var high: int32 = hex_digit(s_at(rest, index + 1));
-      var low: int32 = hex_digit(s_at(rest, index + 2));
+      var high: int32 = hex_digit(str_char_at(rest, index + 1));
+      var low: int32 = hex_digit(str_char_at(rest, index + 2));
       if (high >= 0 && low >= 0) {
         buf_byte(buf, high * 16 + low);
         index = index + 3;
@@ -71,12 +71,12 @@ export fn uri_to_path(uri: string) -> string {
 
   var raw: string = buf_view(buf);
   if (sys_is_windows()) {
-    if (slen(raw) >= 3 && s_at(raw, 0) == 47 && s_at(raw, 2) == 58) {
-      raw = s_from(raw, 1);
-    } else if (slen(raw) > 0 && s_at(raw, 0) != 47) {
-      var unc: string = s_cat("//", raw);
+    if (str_length(raw) >= 3 && str_char_at(raw, 0) == 47 && str_char_at(raw, 2) == 58) {
+      raw = str_substring_from(raw, 1);
+    } else if (str_length(raw) > 0 && str_char_at(raw, 0) != 47) {
+      var unc: string = str_concat("//", raw);
       var unc_path: string = sys_norm_path(unc);
-      s_free(unc);
+      str_free(unc);
       buf_free(buf);
       return unc_path;
     }
@@ -88,13 +88,13 @@ export fn uri_to_path(uri: string) -> string {
 }
 
 fn uri_keep(code: int32) -> bool {
-  return ch_ident(code) || code == 47 || code == 46 || code == 45 || code == 126;
+  return char_is_identifier(code) || code == 47 || code == 46 || code == 45 || code == 126;
 }
 
 export fn path_to_uri(path: string) -> string {
   var open: Doc* = doc_by_path(path);
   if (open != 0) {
-    return s_dup(open->uri);
+    return str_copy(open->uri);
   }
 
   var normal: string = sys_norm_path(path);
@@ -104,18 +104,18 @@ export fn path_to_uri(path: string) -> string {
   var length: int64 = (int64)normal.length;
 
   if (sys_is_windows()) {
-    if (length >= 2 && s_at(normal, 1) == 58) {
+    if (length >= 2 && str_char_at(normal, 1) == 58) {
       buf_byte(buf, 47);
-      buf_byte(buf, s_at(normal, 0));
+      buf_byte(buf, str_char_at(normal, 0));
       buf_byte(buf, 58);
       index = 2;
-    } else if (s_starts(normal, "//")) {
+    } else if (str_has_prefix(normal, "//")) {
       index = 2;
     }
   }
 
   while (index < length) {
-    var code: int32 = s_at(normal, index);
+    var code: int32 = str_char_at(normal, index);
     if (uri_keep(code)) {
       buf_byte(buf, code);
     } else {
@@ -127,9 +127,9 @@ export fn path_to_uri(path: string) -> string {
     index = index + 1;
   }
 
-  var uri: string = s_dup(buf_view(buf));
+  var uri: string = str_copy(buf_view(buf));
   buf_free(buf);
-  s_free(normal);
+  str_free(normal);
   return uri;
 }
 
@@ -138,8 +138,8 @@ fn path_key(path: string) -> string {
   var key: string = sys_norm_path(path);
   if (sys_is_windows()) {
     var index: int64 = 0;
-    while (index < slen(key)) {
-      var code: int32 = s_at(key, index);
+    while (index < str_length(key)) {
+      var code: int32 = str_char_at(key, index);
       if (code >= 65 && code <= 90) {
         key.chars[index] = (uint8)(code + 32);
       }
@@ -160,7 +160,7 @@ export fn doc_by_path(path: string) -> Doc* {
   docs_init();
   var key: string = path_key(path);
   var doc: Doc* = (Doc*)map_get(docs_by_path, key);
-  s_free(key);
+  str_free(key);
   return doc;
 }
 
@@ -176,7 +176,7 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   }
 
   var doc: Doc* = new Doc;
-  doc->uri = s_dup(uri);
+  doc->uri = str_copy(uri);
   doc->path = uri_to_path(uri);
   doc->text = buf_new((int64)text.length + 64);
   buf_str(doc->text, text);
@@ -187,7 +187,7 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   map_put(docs_by_uri, doc->uri, doc);
   doc->key = path_key(doc->path);
 
-  if (slen(doc->path) > 0) {
+  if (str_length(doc->path) > 0) {
     map_put(docs_by_path, doc->key, doc);
   }
 
@@ -201,15 +201,15 @@ export fn doc_close(uri: string) {
   }
 
   map_del(docs_by_uri, uri);
-  if (slen(doc->path) > 0 && doc_by_path(doc->path) == doc) {
+  if (str_length(doc->path) > 0 && doc_by_path(doc->path) == doc) {
     map_del(docs_by_path, doc->key);
   }
 
-  s_free(doc->key);
+  str_free(doc->key);
   buf_free(doc->text);
   lines_free(&doc->lines);
-  s_free(doc->uri);
-  s_free(doc->path);
+  str_free(doc->uri);
+  str_free(doc->path);
   free(doc);
 }
 
@@ -248,9 +248,9 @@ export fn doc_edit(
 export fn docs_all(out: Vec*) {
   docs_init();
   var slot: int64 = 0;
-  while (slot < docs_by_uri->cap) {
+  while (slot < docs_by_uri->capacity) {
     if (docs_by_uri->used[slot] != (uint8)0) {
-      vec_push(out, docs_by_uri->vals[slot]);
+      vec_push(out, docs_by_uri->values[slot]);
     }
 
     slot = slot + 1;

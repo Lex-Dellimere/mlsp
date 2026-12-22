@@ -69,11 +69,11 @@ export fn rs_arena_copy(buf: Buf*) -> string {
 
   copy[buf->len] = (uint8)0;
   vec_push(request_arena, (rawptr)copy);
-  return sv(copy, buf->len);
+  return str_view(copy, buf->len);
 }
 
 export fn rs_arena_concat(first: string, second: string) -> string {
-  var buf: Buf* = buf_new(slen(first) + slen(second) + 8);
+  var buf: Buf* = buf_new(str_length(first) + str_length(second) + 8);
   defer buf_free(buf);
   buf_str(buf, first);
   buf_str(buf, second);

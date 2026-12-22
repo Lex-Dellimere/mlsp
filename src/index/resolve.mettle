@@ -111,7 +111,7 @@ fn rs_dot_before_offset(fi: FileIndex*, offset: int64) -> int64 {
   var j: int64 = rs_token_floor(fi, offset - 1);
   if (token >= 0) {
     j = rs_prev_token(fi, token);
-  } else if (j >= 0 && tok_is_comment(&fi->toks->t[j])) {
+  } else if (j >= 0 && token_is_comment(&fi->toks->items[j])) {
     j = rs_prev_token(fi, j);
   }
 
@@ -157,16 +157,16 @@ fn rs_push_functions(head: string, out: Vec*) {
   var files: Vec* = rs_program_files();
   var i: int64 = 0;
 
-  while (slen(head) > 0 && i < files->len) {
+  while (str_length(head) > 0 && i < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, i);
     var j: int64 = 0;
     while (j < file->decls->len) {
       var decl: Decl* = (Decl*)vec_get(file->decls, j);
       if ((decl->kind == K_FN || decl->kind == K_EXTERN_FN) &&
-          slen(decl->name) > slen(prefix) && s_starts(decl->name, prefix)) {
+          str_length(decl->name) > str_length(prefix) && str_has_prefix(decl->name, prefix)) {
         vec_push(out, (rawptr)decl);
       } else if (decl->kind == K_IMPL &&
-                 s_eq(rs_type_head(decl->name), head)) {
+                 str_equal(rs_type_head(decl->name), head)) {
         rs_push_children(decl, out);
       }
 
@@ -224,7 +224,7 @@ export fn res_members(fi: FileIndex*, offset: int64, out: Vec*) {
 fn rs_has_name(out: Vec*, base: int64, name: string) -> bool {
   var i: int64 = base;
   while (i < out->len) {
-    if (s_eq(((Decl*)vec_get(out, i))->name, name)) {
+    if (str_equal(((Decl*)vec_get(out, i))->name, name)) {
       return true;
     }
 
@@ -282,7 +282,7 @@ fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
     var import_info: Import* = (Import*)vec_get(fi->imports, i);
     var module: FileIndex* = 0;
     var j: int64 = 0;
-    if (slen(import_info->alias) == 0) {
+    if (str_length(import_info->alias) == 0) {
       module = rs_file_for_path(import_info->resolved);
     }
 
@@ -388,5 +388,5 @@ export fn res_call_at(fi: FileIndex*, offset: int64,
 export fn res_same(first: Decl*, second: Decl*) -> bool {
   return first != 0 && second != 0 &&
       first->name_start == second->name_start &&
-      s_eq(first->file->path, second->file->path);
+      str_equal(first->file->path, second->file->path);
 }

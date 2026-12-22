@@ -11,25 +11,25 @@ fn arg(argv: cstring*, index: int32) -> string {
     length = length + 1;
   }
 
-  return sv(bytes, length);
+  return str_view(bytes, length);
 }
 
 fn say(text: string) {
-  sys_write_all(1, text.chars, slen(text));
+  sys_write_all(1, text.chars, str_length(text));
 }
 
 fn main(argc: int32, argv: cstring*) -> int32 {
   var index: int32 = 1;
   while (index < argc) {
     var option: string = arg(argv, index);
-    if (s_eq(option, "--version")) {
+    if (str_equal(option, "--version")) {
       say("mlsp ");
       say(VERSION);
       say("\n");
       return 0;
     }
 
-    if (s_eq(option, "--help") || s_eq(option, "-h")) {
+    if (str_equal(option, "--help") || str_equal(option, "-h")) {
       say("usage: mlsp [--stdio]\n");
       say("a language server for mettle, spoken over stdin and stdout\n");
       return 0;

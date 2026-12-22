@@ -36,7 +36,7 @@ fn nv_file_start(w: JW*, path: string) {
   nv_zero(w, "end");
   jw_end_obj(w);
   jw_end_obj(w);
-  s_free(uri);
+  str_free(uri);
 }
 
 fn nv_name_span(d: Decl*) -> NvSpan {
@@ -61,7 +61,7 @@ export fn feat_definition(params: JNode*, out: Buf*) -> bool {
   var im: Import* = res_import_at(fi, off);
   if (im != 0) {
     var path: string = idx_resolve_import(fi, im);
-    if (slen(path) == 0) {
+    if (str_length(path) == 0) {
       return nv_null(out);
     }
 
@@ -90,9 +90,9 @@ fn nv_squash(b: Buf*, s: string) {
   var started: bool = false;
   var i: int64 = 0;
 
-  while (i < slen(s)) {
-    var c: int32 = s_at(s, i);
-    if (ch_space(c)) {
+  while (i < str_length(s)) {
+    var c: int32 = str_char_at(s, i);
+    if (char_is_space(c)) {
       gap = started;
     } else {
       if (gap) {
@@ -110,58 +110,58 @@ fn nv_squash(b: Buf*, s: string) {
 
 fn nv_doc_line(b: Buf*, line: string) {
   var i: int64 = 0;
-  var e: int64 = slen(line);
-  while (i < e && (s_at(line, i) == 32 || s_at(line, i) == 9)) {
+  var e: int64 = str_length(line);
+  while (i < e && (str_char_at(line, i) == 32 || str_char_at(line, i) == 9)) {
     i = i + 1;
   }
 
-  if (i + 1 < e && s_at(line, i) == 47 && s_at(line, i + 1) == 47) {
+  if (i + 1 < e && str_char_at(line, i) == 47 && str_char_at(line, i + 1) == 47) {
     i = i + 2;
-    if (i < e && s_at(line, i) == 32) {
+    if (i < e && str_char_at(line, i) == 32) {
       i = i + 1;
     }
   }
 
-  if (e > i && s_at(line, e - 1) == 13) {
+  if (e > i && str_char_at(line, e - 1) == 13) {
     e = e - 1;
   }
 
-  buf_str(b, s_sub(line, i, e));
+  buf_str(b, str_substring(line, i, e));
 }
 
 fn nv_doc(b: Buf*, d: Decl*) {
-  var text: string = s_sub(d->file->text, d->doc_start, d->doc_end);
+  var text: string = str_substring(d->file->text, d->doc_start, d->doc_end);
   var i: int64 = 0;
 
-  while (i < slen(text)) {
-    var e: int64 = s_find_from(text, "\n", i);
+  while (i < str_length(text)) {
+    var e: int64 = str_search_from(text, "\n", i);
     if (e < 0) {
-      e = slen(text);
+      e = str_length(text);
     }
 
     if (i > 0) {
       buf_byte(b, 10);
     }
 
-    nv_doc_line(b, s_sub(text, i, e));
+    nv_doc_line(b, str_substring(text, i, e));
     i = e + 1;
   }
 }
 
 fn nv_base_name(path: string) -> string {
-  var k: int64 = s_rfind_byte(path, 47);
-  var k2: int64 = s_rfind_byte(path, 92);
+  var k: int64 = str_search_last_byte(path, 47);
+  var k2: int64 = str_search_last_byte(path, 92);
   if (k2 > k) {
     k = k2;
   }
 
-  return s_from(path, k + 1);
+  return str_substring_from(path, k + 1);
 }
 
 fn nv_infers_type(d: Decl*) -> bool {
   var kind_ok: bool = d->kind == K_LOCAL || d->kind == K_PARAM ||
                       d->kind == K_CONST || d->kind == K_VAR;
-  return kind_ok && slen(d->type_text) == 0 && d->init_t0 >= 0 &&
+  return kind_ok && str_length(d->type_text) == 0 && d->init_t0 >= 0 &&
          d->init_t1 > d->init_t0;
 }
 
@@ -199,7 +199,7 @@ fn nv_value(b: Buf*, fi: FileIndex*, d: Decl*) {
     nv_doc(b, d);
   }
 
-  if (!s_eq(d->file->path, fi->path)) {
+  if (!str_equal(d->file->path, fi->path)) {
     buf_str(b, "\n\n*");
     buf_str(b, nv_base_name(d->file->path));
     buf_byte(b, 42);
@@ -223,7 +223,7 @@ export fn feat_hover(params: JNode*, out: Buf*) -> bool {
     return nv_null(out);
   }
 
-  var tok: Tok* = &fi->toks->t[ti];
+  var tok: Token* = &fi->toks->items[ti];
   var v: Buf* = buf_new(256);
   defer buf_free(v);
   nv_value(v, fi, d);
@@ -243,8 +243,8 @@ export fn feat_hover(params: JNode*, out: Buf*) -> bool {
 }
 
 fn nv_named(d: Decl*, text: string) -> bool {
-  return s_eq(text, d->name) ||
-         (slen(d->mname) > 0 && s_eq(text, d->mname));
+  return str_equal(text, d->name) ||
+         (str_length(d->mname) > 0 && str_equal(text, d->mname));
 }
 
 export fn feat_document_highlight(params: JNode*, out: Buf*) -> bool {
@@ -256,12 +256,12 @@ export fn feat_document_highlight(params: JNode*, out: Buf*) -> bool {
   var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
   var w: JW = jw_new(out);
   jw_arr(&w);
-  var tk: Toks* = fi->toks;
+  var tk: TokenList* = fi->toks;
   var i: int64 = 0;
 
-  while (d != 0 && slen(d->name) > 0 && i < tk->ncode) {
-    var t: Tok* = &tk->t[tk->code[i]];
-    if (t->kind == T_IDENT && nv_named(d, tok_text(fi->text, t)) &&
+  while (d != 0 && str_length(d->name) > 0 && i < tk->code_count) {
+    var t: Token* = &tk->items[tk->code[i]];
+    if (t->kind == TOKEN_IDENTIFIER && nv_named(d, token_text(fi->text, t)) &&
         res_same(d, res_decl_at(fi, t->start))) {
       jw_obj(&w);
       jw_key(&w, "range");

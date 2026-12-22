@@ -10,11 +10,11 @@ export fn ft_file(params: JNode*) -> FileIndex* {
   var uri: string = j_str(j_get(params, "textDocument"), "uri");
   var path: string = uri_to_path(uri);
   var fi: FileIndex* = 0;
-  if (slen(path) > 0) {
+  if (str_length(path) > 0) {
     fi = idx_get(path);
   }
 
-  s_free(path);
+  str_free(path);
   return fi;
 }
 
@@ -50,7 +50,7 @@ export fn ft_location(w: JW*, fi: FileIndex*, a: int64, b: int64) {
   jw_key(w, "range");
   ft_range(w, fi, a, b);
   jw_end_obj(w);
-  s_free(uri);
+  str_free(uri);
 }
 
 // lsp SymbolKind numbers

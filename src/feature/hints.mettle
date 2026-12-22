@@ -18,7 +18,7 @@ fn hn_root(a: Arena*, d: Doc*) -> JNode* {
   }
 
   var own: string = check_ownership(d->path);
-  if (slen(own) == 0) {
+  if (str_length(own) == 0) {
     return 0;
   }
 
@@ -90,22 +90,22 @@ fn hn_label(b: Buf*, r: JNode*) {
   var kind: string = j_str(r, "kind");
   var subject: string = j_str(r, "subject");
 
-  if (s_ends(kind, "-drop") || s_eq(kind, "drop-runs")) {
-    if (s_starts(subject, "__")) {
+  if (str_has_suffix(kind, "-drop") || str_equal(kind, "drop-runs")) {
+    if (str_has_prefix(subject, "__")) {
       buf_str(b, "temp dropped");
       return;
     }
 
     buf_str(b, "drop");
-    if (slen(subject) > 0) {
+    if (str_length(subject) > 0) {
       buf_byte(b, 32);
       buf_str(b, subject);
     }
-  } else if (s_eq(kind, "temporary")) {
+  } else if (str_equal(kind, "temporary")) {
     buf_str(b, "temp dropped");
-  } else if (s_eq(kind, "move")) {
+  } else if (str_equal(kind, "move")) {
     buf_str(b, "moved");
-  } else if (s_eq(kind, "glue")) {
+  } else if (str_equal(kind, "glue")) {
     buf_str(b, "drop code for ");
     buf_str(b, j_str(r, "type"));
   } else {
@@ -116,18 +116,18 @@ fn hn_label(b: Buf*, r: JNode*) {
 fn hn_has(list: string, item: string, sep: string) -> bool {
   var i: int64 = 0;
   while (true) {
-    var k: int64 = s_find_from(list, item, i);
+    var k: int64 = str_search_from(list, item, i);
     if (k < 0) {
       return false;
     }
 
-    var e: int64 = k + slen(item);
+    var e: int64 = k + str_length(item);
     var front: bool = k == 0;
-    if (k >= slen(sep) && s_eq(s_sub(list, k - slen(sep), k), sep)) {
+    if (k >= str_length(sep) && str_equal(str_substring(list, k - str_length(sep), k), sep)) {
       front = true;
     }
 
-    if (front && (e == slen(list) || s_starts(s_from(list, e), sep))) {
+    if (front && (e == str_length(list) || str_has_prefix(str_substring_from(list, e), sep))) {
       return true;
     }
 
@@ -151,7 +151,7 @@ fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
   }
 
   var reason: string = j_str(r, "reason");
-  if (slen(reason) > 0 && !hn_has(buf_view(tip), reason, "\n\n")) {
+  if (str_length(reason) > 0 && !hn_has(buf_view(tip), reason, "\n\n")) {
     if (tip->len > 0) {
       buf_str(tip, "\n\n");
     }
@@ -163,7 +163,7 @@ fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
 fn hn_line_end(d: Doc*, line: int64) -> int64 {
   var t: string = doc_text(d);
   var e: int64 = line_end(&d->lines, t, line);
-  while (e > d->lines.starts[line] && ch_space(s_at(t, e - 1))) {
+  while (e > d->lines.starts[line] && char_is_space(str_char_at(t, e - 1))) {
     e = e - 1;
   }
 
@@ -210,34 +210,34 @@ export fn feat_inlay_hint(params: JNode*, out: Buf*) -> bool {
 }
 
 fn hn_base(p: string) -> string {
-  var k: int64 = s_rfind_byte(p, 47);
-  var k2: int64 = s_rfind_byte(p, 92);
+  var k: int64 = str_search_last_byte(p, 47);
+  var k2: int64 = str_search_last_byte(p, 92);
   if (k2 > k) {
     k = k2;
   }
 
-  return s_from(p, k + 1);
+  return str_substring_from(p, k + 1);
 }
 
 // the compiler checked the document, or the hidden copy it made of it
 fn hn_ours(d: Doc*, file: string) -> bool {
   var theirs: string = hn_base(file);
-  return s_eq(hn_base(d->path), theirs) ||
-         (s_starts(theirs, ".") && s_ends(theirs, ".mlsp.mettle"));
+  return str_equal(hn_base(d->path), theirs) ||
+         (str_has_prefix(theirs, ".") && str_has_suffix(theirs, ".mlsp.mettle"));
 }
 
-fn hn_tok(tk: Toks*, i: int64) -> Tok* {
-  return &tk->t[tk->code[i]];
+fn hn_tok(tk: TokenList*, i: int64) -> Token* {
+  return &tk->items[tk->code[i]];
 }
 
-fn hn_is(t: string, k: Tok*, p: string) -> bool {
-  return k->kind == T_PUNCT && s_eq(tok_text(t, k), p);
+fn hn_is(t: string, k: Token*, p: string) -> bool {
+  return k->kind == TOKEN_PUNCTUATION && str_equal(token_text(t, k), p);
 }
 
 // the first code token that starts at or after offset off
-fn hn_tok_at(tk: Toks*, off: int64) -> int64 {
+fn hn_tok_at(tk: TokenList*, off: int64) -> int64 {
   var i: int64 = 0;
-  while (i < tk->ncode && hn_tok(tk, i)->start < off) {
+  while (i < tk->code_count && hn_tok(tk, i)->start < off) {
     i = i + 1;
   }
 
@@ -245,18 +245,18 @@ fn hn_tok_at(tk: Toks*, off: int64) -> int64 {
 }
 
 // the offset of the first top level one byte token c before stop
-fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
+fn hn_find_top(t: string, tk: TokenList*, from_tok: int64, c: int32,
                stop: int64) -> int64 {
   var depth: int64 = 0;
   var i: int64 = from_tok;
-  while (i < tk->ncode) {
-    var k: Tok* = hn_tok(tk, i);
+  while (i < tk->code_count) {
+    var k: Token* = hn_tok(tk, i);
     if (k->start >= stop) {
       break;
     }
 
-    if (k->kind == T_PUNCT && k->len == 1) {
-      var b: int32 = s_at(t, k->start);
+    if (k->kind == TOKEN_PUNCTUATION && k->len == 1) {
+      var b: int32 = str_char_at(t, k->start);
       if (b == c && depth <= 0) {
         return k->start;
       }
@@ -275,9 +275,9 @@ fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
 }
 
 // the start of the name chain before the ( token i, or -1 for any other callee
-fn hn_call_start(t: string, tk: Toks*, i: int64) -> int64 {
+fn hn_call_start(t: string, tk: TokenList*, i: int64) -> int64 {
   var k: int64 = i - 1;
-  while (k >= 0 && hn_tok(tk, k)->kind == T_IDENT) {
+  while (k >= 0 && hn_tok(tk, k)->kind == TOKEN_IDENTIFIER) {
     if (k >= 1 && (hn_is(t, hn_tok(tk, k - 1), ".") ||
                    hn_is(t, hn_tok(tk, k - 1), "->"))) {
       k = k - 2;
@@ -296,7 +296,7 @@ fn hn_put(b: Buf*, x: string, y: string, z: string) {
 }
 
 fn hn_short(s: string, other: string) -> string {
-  if (slen(s) > 30 || s_find_byte(s, 10) >= 0) {
+  if (str_length(s) > 30 || str_search_byte(s, 10) >= 0) {
     return other;
   }
 
@@ -313,53 +313,53 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
 
   var ls: int64 = d->lines.starts[line];
   var at: int64 = ls + j_int(f, "column", 1) - 1;
-  if (at < ls || at >= slen(t)) {
+  if (at < ls || at >= str_length(t)) {
     return false;
   }
 
   var first: int64 = ls;
-  while (first < slen(t) && (s_at(t, first) == 32 || s_at(t, first) == 9)) {
+  while (first < str_length(t) && (str_char_at(t, first) == 32 || str_char_at(t, first) == 9)) {
     first = first + 1;
   }
 
-  var indent: string = s_sub(t, ls, first);
+  var indent: string = str_substring(t, ls, first);
   var kind: string = j_str(f, "kind");
   var text: string = j_str(f, "text");
 
-  var tk: Toks* = lex(t);
-  defer toks_free(tk);
+  var tk: TokenList* = lex(t);
+  defer token_list_free(tk);
   var tx: Buf* = buf_new(128);
   defer buf_free(tx);
   var a: int64 = ls;
   var b: int64 = ls;
 
-  var shown: string = s_trim(text);
-  if (s_ends(shown, ";")) {
-    shown = s_sub(shown, 0, slen(shown) - 1);
+  var shown: string = str_strip(text);
+  if (str_has_suffix(shown, ";")) {
+    shown = str_substring(shown, 0, str_length(shown) - 1);
   }
 
-  if (s_eq(kind, "insert-before")) {
+  if (str_equal(kind, "insert-before")) {
     hn_put(title, "insert ", shown, "");
     hn_put(tx, indent, text, "\n");
   } else {
     var from_tok: int64 = hn_tok_at(tk, at);
-    if (s_eq(kind, "assign-hold")) {
+    if (str_equal(kind, "assign-hold")) {
       from_tok = hn_tok_at(tk, first);
     }
 
-    b = hn_find_top(t, tk, from_tok, 59, slen(t));
-    if (b >= slen(t)) {
+    b = hn_find_top(t, tk, from_tok, 59, str_length(t));
+    if (b >= str_length(t)) {
       return false;
     }
 
-    if (s_eq(kind, "insert-after")) {
+    if (str_equal(kind, "insert-after")) {
       b = b + 1;
       a = b;
       hn_put(title, "insert ", shown, "");
       hn_put(tx, "\n", indent, text);
-    } else if (s_eq(kind, "wrap-drop")) {
+    } else if (str_equal(kind, "wrap-drop")) {
       a = at;
-      if (s_at(t, at) == 40) {
+      if (str_char_at(t, at) == 40) {
         a = hn_call_start(t, tk, from_tok);
       }
 
@@ -367,21 +367,21 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
         return false;
       }
 
-      var call: string = s_sub(t, a, b);
+      var call: string = str_substring(t, a, b);
       hn_put(title, "wrap ", hn_short(call, "the value"), " in drop");
       hn_put(tx, "drop(", call, ")");
-    } else if (s_eq(kind, "assign-hold")) {
+    } else if (str_equal(kind, "assign-hold")) {
       a = first;
       var eq: int64 = hn_find_top(t, tk, from_tok, 61, b);
       if (eq >= b) {
         return false;
       }
 
-      var target: string = s_trim(s_sub(t, a, eq));
+      var target: string = str_strip(str_substring(t, a, eq));
       hn_put(title, "drop ", hn_short(target, "the old value"),
              " before assigning");
       hn_put(tx, "var ", text, " = ");
-      hn_put(tx, s_trim(s_sub(t, eq + 1, b)), ";\n", indent);
+      hn_put(tx, str_strip(str_substring(t, eq + 1, b)), ";\n", indent);
       hn_put(tx, "drop(", target, ");\n");
       hn_put(tx, indent, target, " = ");
       buf_str(tx, text);

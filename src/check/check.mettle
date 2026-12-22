@@ -80,7 +80,7 @@ export fn check_request(path: string, settle: bool, delay_ms: int64) {
   var index: int64 = 0;
   while (index < published->len) {
     var entry: Published* = (Published*)vec_get(published, index);
-    if (!s_eq(entry->root, path) && found_in(entry, path) != 0) {
+    if (!str_equal(entry->root, path) && found_in(entry, path) != 0) {
       queue_check(entry->root, false, settle, delay_ms);
     }
 
@@ -91,7 +91,7 @@ export fn check_request(path: string, settle: bool, delay_ms: int64) {
 fn queue_check(path: string, full: bool, settle: bool, delay_ms: int64) {
   check_forget(path);
   var item: Pending* = new Pending;
-  item->path = s_dup(path);
+  item->path = str_copy(path);
   item->full = full;
   item->settle = settle;
   item->due = sys_now_ms() + delay_ms;
@@ -105,15 +105,15 @@ export fn check_quiet_ms() -> int64 {
 // stops any queued or running check of path
 export fn check_forget(path: string) {
   check_init();
-  if (current_run != 0 && s_eq(current_run->path, path)) {
+  if (current_run != 0 && str_equal(current_run->path, path)) {
     run_cancel();
   }
 
   var index: int64 = 0;
   while (index < pending->len) {
     var item: Pending* = (Pending*)vec_get(pending, index);
-    if (s_eq(item->path, path)) {
-      s_free(item->path);
+    if (str_equal(item->path, path)) {
+      str_free(item->path);
       free(item);
       vec_remove(pending, index);
     } else {
@@ -167,7 +167,7 @@ export fn check_tick() {
     if (item->due <= now) {
       vec_remove(pending, index);
       run_start(item->path, item->full, item->settle);
-      s_free(item->path);
+      str_free(item->path);
       free(item);
       return;
     }
@@ -189,8 +189,8 @@ export fn check_fds(fds: int32*, at: int64) -> int64 {
     count = count + 1;
   }
 
-  if (current_run->child->err_fd >= 0) {
-    fds[(at + count) * 2] = (int32)current_run->child->err_fd;
+  if (current_run->child->error_fd >= 0) {
+    fds[(at + count) * 2] = (int32)current_run->child->error_fd;
     fds[(at + count) * 2 + 1] = POLL_IN;
     count = count + 1;
   }
@@ -206,23 +206,23 @@ export fn check_pump(fd: int64) {
   var child: Child* = current_run->child;
   if (fd == child->out_fd) {
     sys_child_pump(&child->out_fd, child->out);
-  } else if (fd == child->err_fd) {
-    sys_child_pump(&child->err_fd, child->err);
+  } else if (fd == child->error_fd) {
+    sys_child_pump(&child->error_fd, child->error_output);
   }
 
-  if (child->out_fd < 0 && child->err_fd < 0) {
+  if (child->out_fd < 0 && child->error_fd < 0) {
     sys_child_finish(child);
     run_done();
   }
 }
 
 fn base_name(path: string) -> string {
-  var slash: int64 = s_rfind_byte(path, 47);
-  return s_from(path, slash + 1);
+  var slash: int64 = str_search_last_byte(path, 47);
+  return str_substring_from(path, slash + 1);
 }
 
 fn dir_name(path: string) -> string {
-  var slash: int64 = s_rfind_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, 47);
   if (slash < 0) {
     return ".";
   }
@@ -231,41 +231,41 @@ fn dir_name(path: string) -> string {
     return "/";
   }
 
-  return s_sub(path, 0, slash);
+  return str_substring(path, 0, slash);
 }
 
 fn hidden_path(path: string) -> string {
   var dir: string = dir_name(path);
   var base: string = base_name(path);
 
-  if (s_ends(base, ".mettle")) {
-    base = s_sub(base, 0, slen(base) - 7);
+  if (str_has_suffix(base, ".mettle")) {
+    base = str_substring(base, 0, str_length(base) - 7);
   }
 
-  var buf: Buf* = buf_new(slen(path) + 32);
+  var buf: Buf* = buf_new(str_length(path) + 32);
   buf_str(buf, dir);
   buf_str(buf, "/.");
   buf_str(buf, base);
   buf_str(buf, ".mlsp.mettle");
-  var hidden: string = s_dup(buf_view(buf));
+  var hidden: string = str_copy(buf_view(buf));
   buf_free(buf);
   return hidden;
 }
 
 fn temp_path(path: string) -> string {
-  if (slen(temp_dir) == 0) {
+  if (str_length(temp_dir) == 0) {
     var system_temp: string = sys_temp_dir();
     var buf: Buf* = buf_new(64);
     buf_str(buf, system_temp);
     buf_str(buf, "/mlsp-");
     buf_int(buf, sys_pid());
-    temp_dir = s_dup(buf_view(buf));
+    temp_dir = str_copy(buf_view(buf));
     buf_free(buf);
-    s_free(system_temp);
+    str_free(system_temp);
     sys_mkdir(temp_dir);
   }
 
-  return s_cat3(temp_dir, "/", base_name(path));
+  return str_concat3(temp_dir, "/", base_name(path));
 }
 
 fn same_as_disk(path: string, text: string) -> bool {
@@ -274,19 +274,19 @@ fn same_as_disk(path: string, text: string) -> bool {
     return false;
   }
 
-  var same: bool = s_eq(buf_view(disk), text);
+  var same: bool = str_equal(buf_view(disk), text);
   buf_free(disk);
   return same;
 }
 
 fn run_start(path: string, full: bool, settle: bool) {
   var run: Run* = new Run;
-  run->path = s_dup(path);
+  run->path = str_copy(path);
   run->full = full;
   run->settle = settle;
   run->generation = -1;
-  run->temp = s_dup("");
-  run->checked = s_dup(path);
+  run->temp = str_copy("");
+  run->checked = str_copy(path);
 
   var extra_dir: string = "";
   var doc: Doc* = doc_by_path(path);
@@ -296,22 +296,22 @@ fn run_start(path: string, full: bool, settle: bool) {
     if (!same_as_disk(path, text)) {
       var hidden: string = hidden_path(path);
       if (!sys_dir_writable(dir_name(path)) || !sys_write_file(hidden, text)) {
-        s_free(hidden);
+        str_free(hidden);
         hidden = temp_path(path);
         extra_dir = dir_name(path);
         if (!sys_write_file(hidden, text)) {
-          s_free(hidden);
-          hidden = s_dup("");
+          str_free(hidden);
+          hidden = str_copy("");
         }
       }
 
-      if (slen(hidden) > 0) {
-        s_free(run->temp);
+      if (str_length(hidden) > 0) {
+        str_free(run->temp);
         run->temp = hidden;
-        s_free(run->checked);
-        run->checked = s_dup(hidden);
+        str_free(run->checked);
+        run->checked = str_copy(hidden);
       } else {
-        s_free(hidden);
+        str_free(hidden);
       }
     }
   }
@@ -348,7 +348,7 @@ fn run_start(path: string, full: bool, settle: bool) {
     index = index + 1;
   }
 
-  if (slen(extra_dir) > 0) {
+  if (str_length(extra_dir) > 0) {
     vec_push(argv, &include_flag);
     vec_push(argv, &extra_dir);
   }
@@ -356,7 +356,7 @@ fn run_start(path: string, full: bool, settle: bool) {
   vec_push(argv, &run->checked);
 
   var cwd: string = cfg_first_root();
-  if (slen(cwd) == 0) {
+  if (str_length(cwd) == 0) {
     cwd = dir_name(path);
   }
 
@@ -372,13 +372,13 @@ fn run_start(path: string, full: bool, settle: bool) {
 }
 
 fn run_free(run: Run*) {
-  if (slen(run->temp) > 0) {
+  if (str_length(run->temp) > 0) {
     sys_remove(run->temp);
   }
 
-  s_free(run->temp);
-  s_free(run->path);
-  s_free(run->checked);
+  str_free(run->temp);
+  str_free(run->path);
+  str_free(run->checked);
   if (run->child != 0) {
     sys_child_free(run->child);
   }
@@ -409,7 +409,7 @@ fn group_for(groups: Vec*, path: string) -> Group* {
   var index: int64 = 0;
   while (index < groups->len) {
     var group: Group* = (Group*)vec_get(groups, index);
-    if (s_eq(group->path, path)) {
+    if (str_equal(group->path, path)) {
       return group;
     }
 
@@ -432,7 +432,7 @@ fn map_note_files(diagnostic: JNode*, from: string, to: string) {
   var note: JNode* = notes->first;
   while (note != 0) {
     var file: JNode* = j_get(note, "file");
-    if (file != 0 && file->kind == J_STR && s_eq(file->s, from)) {
+    if (file != 0 && file->kind == J_STR && str_equal(file->s, from)) {
       file->s = to;
     }
 
@@ -446,27 +446,27 @@ fn run_done() {
   var arena: Arena* = arena_init(65536);
   var groups: Vec* = vec_new();
   group_for(groups, run->path);
-  var stderr_text: string = buf_view(run->child->err);
+  var stderr_text: string = buf_view(run->child->error_output);
   var errors: int64 = 0;
   var line_start: int64 = 0;
-  var length: int64 = slen(stderr_text);
+  var length: int64 = str_length(stderr_text);
 
   while (line_start < length) {
-    var line_end: int64 = s_find_from(stderr_text, "\n", line_start);
+    var line_end: int64 = str_search_from(stderr_text, "\n", line_start);
     if (line_end < 0) {
       line_end = length;
     }
 
-    var line: string = s_trim(s_sub(stderr_text, line_start, line_end));
-    if (slen(line) > 0 && s_at(line, 0) == 123) {
+    var line: string = str_strip(str_substring(stderr_text, line_start, line_end));
+    if (str_length(line) > 0 && str_char_at(line, 0) == 123) {
       var diagnostic: JNode* = json_parse(arena, line);
       if (diagnostic != 0 && j_get(diagnostic, "severity") != 0) {
         var file: string = j_str(diagnostic, "file");
-        if (s_eq(file, run->checked)) {
+        if (str_equal(file, run->checked)) {
           file = run->path;
         }
 
-        if (s_eq(j_str(diagnostic, "severity"), "error")) {
+        if (str_equal(j_str(diagnostic, "severity"), "error")) {
           errors = errors + 1;
         }
 
@@ -482,7 +482,7 @@ fn run_done() {
   if (run->full) {
     store_warnings(run->path, root->items);
   } else {
-    var own: string = s_trim(buf_view(run->child->out));
+    var own: string = str_strip(buf_view(run->child->out));
     store_ownership(run->path, own, run->generation);
     if (errors == 0) {
       load_warnings(arena, run->path, root->items);
@@ -492,7 +492,7 @@ fn run_done() {
   publish_groups(run, groups);
   var follow: bool = !run->full && (errors == 0 || run->settle);
   var settle: bool = run->settle;
-  var follow_path: string = s_dup(run->path);
+  var follow_path: string = str_copy(run->path);
 
   line_start = 0;
   while (line_start < groups->len) {
@@ -510,19 +510,19 @@ fn run_done() {
     queue_check(follow_path, true, settle, 0);
   }
 
-  s_free(follow_path);
+  str_free(follow_path);
 }
 
 fn store_text(table: Map*, path: string, text: string) {
   var old: string* = (string*)map_get(table, path);
   if (old != 0) {
-    s_free(*old);
-    *old = s_dup(text);
+    str_free(*old);
+    *old = str_copy(text);
     return;
   }
 
-  var key: string = s_dup(path);
-  map_put(table, key, str_box(s_dup(text)));
+  var key: string = str_copy(path);
+  map_put(table, key, str_box(str_copy(text)));
 }
 
 fn store_warnings(path: string, items: Vec*) {
@@ -533,7 +533,7 @@ fn store_warnings(path: string, items: Vec*) {
   var index: int64 = 0;
   while (index < items->len) {
     var diagnostic: JNode* = (JNode*)vec_get(items, index);
-    if (!s_eq(j_str(diagnostic, "severity"), "error")) {
+    if (!str_equal(j_str(diagnostic, "severity"), "error")) {
       jw_node(&writer, diagnostic);
     }
 
@@ -567,16 +567,16 @@ fn load_warnings(arena: Arena*, path: string, items: Vec*) {
 fn store_ownership(path: string, text: string, generation: int64) {
   var old: Own* = (Own*)map_get(ownership, path);
   if (old != 0) {
-    s_free(old->text);
-    old->text = s_dup(text);
+    str_free(old->text);
+    old->text = str_copy(text);
     old->generation = generation;
     return;
   }
 
   var record: Own* = new Own;
-  record->text = s_dup(text);
+  record->text = str_copy(text);
   record->generation = generation;
-  map_put(ownership, s_dup(path), record);
+  map_put(ownership, str_copy(path), record);
 }
 
 // the last ownership record text for path, or an empty string
@@ -618,19 +618,19 @@ fn file_text_for(path: string, hold: Vec*) -> string {
 
 // the quoted name in a message, as in "Undefined function 'bumpy'"
 fn quoted_name(msg: string) -> string {
-  var open_quote: int64 = s_find_byte(msg, 39);
+  var open_quote: int64 = str_search_byte(msg, 39);
   if (open_quote < 0) {
     return "";
   }
 
-  var rest: string = s_from(msg, open_quote + 1);
-  var close_quote: int64 = s_find_byte(rest, 39);
+  var rest: string = str_substring_from(msg, open_quote + 1);
+  var close_quote: int64 = str_search_byte(rest, 39);
   if (close_quote <= 0) {
     return "";
   }
 
-  var name: string = s_sub(rest, 0, close_quote);
-  if (!is_ident_name(name)) {
+  var name: string = str_substring(rest, 0, close_quote);
+  if (!is_identifier_name(name)) {
     return "";
   }
 
@@ -641,14 +641,14 @@ fn quoted_name(msg: string) -> string {
 fn find_word(text: string, name: string) -> int64 {
   var from: int64 = 0;
   while (true) {
-    var found: int64 = s_find_from(text, name, from);
+    var found: int64 = str_search_from(text, name, from);
     if (found < 0) {
       return -1;
     }
 
-    var end: int64 = found + slen(name);
-    var left_ok: bool = found == 0 || !ch_ident(s_at(text, found - 1));
-    var right_ok: bool = end >= slen(text) || !ch_ident(s_at(text, end));
+    var end: int64 = found + str_length(name);
+    var left_ok: bool = found == 0 || !char_is_identifier(str_char_at(text, found - 1));
+    var right_ok: bool = end >= str_length(text) || !char_is_identifier(str_char_at(text, end));
     if (left_ok && right_ok) {
       return found;
     }
@@ -696,15 +696,15 @@ fn write_range(
   }
 
   var name: string = quoted_name(msg);
-  var name_length: int64 = slen(name);
+  var name_length: int64 = str_length(name);
   var end: int64 = offset + len;
-  if (name_length > 0 && !s_starts(s_from(text, offset), name)) {
+  if (name_length > 0 && !str_has_prefix(str_substring_from(text, offset), name)) {
     if (offset - name_length >= line_start &&
-        s_eq(s_sub(text, offset - name_length, offset), name)) {
+        str_equal(str_substring(text, offset - name_length, offset), name)) {
       offset = offset - name_length;
       end = offset + name_length;
-    } else if (offset < line_limit && s_at(text, offset) == 34) {
-      var at: int64 = find_word(s_sub(text, offset, line_limit), name);
+    } else if (offset < line_limit && str_char_at(text, offset) == 34) {
+      var at: int64 = find_word(str_substring(text, offset, line_limit), name);
       if (at >= 0) {
         offset = offset + at;
         end = offset + name_length;
@@ -716,8 +716,8 @@ fn write_range(
     end = line_limit;
   }
 
-  if (end > slen(text)) {
-    end = slen(text);
+  if (end > str_length(text)) {
+    end = str_length(text);
   }
 
   var start_pos: Pos = off_to_pos(&table, text, offset);
@@ -754,16 +754,16 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
 
   var severity: string = j_str(diagnostic, "severity");
   var level: int64 = 3;
-  if (s_eq(severity, "error")) {
+  if (str_equal(severity, "error")) {
     level = 1;
-  } else if (s_eq(severity, "warning")) {
+  } else if (str_equal(severity, "warning")) {
     level = 2;
   }
 
   jw_kint(writer, "severity", level);
 
   var code: string = j_str(diagnostic, "code");
-  if (slen(code) > 0) {
+  if (str_length(code) > 0) {
     jw_kstr(writer, "code", code);
   }
 
@@ -772,13 +772,13 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
   var msg: Buf* = buf_new(256);
   buf_str(msg, j_str(diagnostic, "message"));
   var label: string = j_str(diagnostic, "label");
-  if (slen(label) > 0) {
+  if (str_length(label) > 0) {
     buf_str(msg, "\n");
     buf_str(msg, label);
   }
 
   var help: string = j_str(diagnostic, "help");
-  if (slen(help) > 0) {
+  if (str_length(help) > 0) {
     buf_str(msg, "\nhelp: ");
     buf_str(msg, help);
   }
@@ -788,7 +788,7 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
   if (notes != 0) {
     var note: JNode* = notes->first;
     while (note != 0) {
-      if (slen(j_str(note, "file")) == 0) {
+      if (str_length(j_str(note, "file")) == 0) {
         buf_str(msg, "\nnote: ");
         buf_str(msg, j_str(note, "message"));
       } else {
@@ -808,13 +808,13 @@ fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
     var related_note: JNode* = notes->first;
     while (related_note != 0) {
       var note_file: string = j_str(related_note, "file");
-      if (slen(note_file) > 0) {
+      if (str_length(note_file) > 0) {
         jw_obj(writer);
         jw_key(writer, "location");
         jw_obj(writer);
         var uri: string = path_to_uri(note_file);
         jw_kstr(writer, "uri", uri);
-        s_free(uri);
+        str_free(uri);
         write_range(
           writer,
           note_file,
@@ -846,7 +846,7 @@ fn send_diagnostics(path: string, items: Vec*, skip_same: bool) {
   jw_obj(&writer);
   var uri: string = path_to_uri(path);
   jw_kstr(&writer, "uri", uri);
-  s_free(uri);
+  str_free(uri);
 
   jw_key(&writer, "diagnostics");
   jw_arr(&writer);
@@ -860,7 +860,7 @@ fn send_diagnostics(path: string, items: Vec*, skip_same: bool) {
   jw_end_obj(&writer);
 
   var last: string* = (string*)map_get(sent, path);
-  if (!skip_same || last == 0 || !s_eq(*last, buf_view(buf))) {
+  if (!skip_same || last == 0 || !str_equal(*last, buf_view(buf))) {
     store_text(sent, path, buf_view(buf));
     rpc_notify("textDocument/publishDiagnostics", buf_view(buf));
   }
@@ -880,7 +880,7 @@ fn published_at(root: string) -> int64 {
   var index: int64 = 0;
   while (index < published->len) {
     var entry: Published* = (Published*)vec_get(published, index);
-    if (s_eq(entry->root, root)) {
+    if (str_equal(entry->root, root)) {
       return index;
     }
 
@@ -894,7 +894,7 @@ fn found_in(entry: Published*, path: string) -> Found* {
   var index: int64 = 0;
   while (index < entry->files->len) {
     var found: Found* = (Found*)vec_get(entry->files, index);
-    if (s_eq(found->path, path)) {
+    if (str_equal(found->path, path)) {
       return found;
     }
 
@@ -907,21 +907,21 @@ fn found_in(entry: Published*, path: string) -> Found* {
 fn add_path(paths: Vec*, path: string) {
   var index: int64 = 0;
   while (index < paths->len) {
-    if (s_eq(*(string*)vec_get(paths, index), path)) {
+    if (str_equal(*(string*)vec_get(paths, index), path)) {
       return;
     }
 
     index = index + 1;
   }
 
-  vec_push(paths, str_box(s_dup(path)));
+  vec_push(paths, str_box(str_copy(path)));
 }
 
 fn free_paths(paths: Vec*) {
   var index: int64 = 0;
   while (index < paths->len) {
     var box: string* = (string*)vec_get(paths, index);
-    s_free(*box);
+    str_free(*box);
     free(box);
     index = index + 1;
   }
@@ -935,8 +935,8 @@ fn drop_found(entry: Published*, paths: Vec*) {
   while (index < entry->files->len) {
     var found: Found* = (Found*)vec_get(entry->files, index);
     add_path(paths, found->path);
-    s_free(found->path);
-    s_free(found->text);
+    str_free(found->path);
+    str_free(found->text);
     free(found);
     index = index + 1;
   }
@@ -955,7 +955,7 @@ fn items_text(items: Vec*) -> string {
   }
 
   jw_end_arr(&writer);
-  var text: string = s_dup(buf_view(buf));
+  var text: string = str_copy(buf_view(buf));
   buf_free(buf);
   return text;
 }
@@ -975,7 +975,7 @@ fn add_found(arena: Arena*, found: Found*, items: Vec*, seen: Vec*) {
     var duplicate: bool = false;
     var index: int64 = 0;
     while (index < seen->len) {
-      if (s_eq(*(string*)vec_get(seen, index), key)) {
+      if (str_equal(*(string*)vec_get(seen, index), key)) {
         duplicate = true;
       }
 
@@ -983,7 +983,7 @@ fn add_found(arena: Arena*, found: Found*, items: Vec*, seen: Vec*) {
     }
 
     if (!duplicate) {
-      vec_push(seen, str_box(s_dup(key)));
+      vec_push(seen, str_box(str_copy(key)));
       vec_push(items, diagnostic);
     }
 
@@ -1030,7 +1030,7 @@ fn publish_groups(run: Run*, groups: Vec*) {
     entry = (Published*)vec_get(published, at);
   } else {
     entry = new Published;
-    entry->root = s_dup(run->path);
+    entry->root = str_copy(run->path);
     entry->files = vec_new();
     vec_push(published, entry);
   }
@@ -1041,7 +1041,7 @@ fn publish_groups(run: Run*, groups: Vec*) {
   while (index < groups->len) {
     var group: Group* = (Group*)vec_get(groups, index);
     var found: Found* = new Found;
-    found->path = s_dup(group->path);
+    found->path = str_copy(group->path);
     found->text = items_text(group->items);
     vec_push(entry->files, found);
     add_path(paths, group->path);
@@ -1072,14 +1072,14 @@ export fn check_clear(path: string) {
   var paths: Vec* = vec_new();
   drop_found(entry, paths);
   vec_free(entry->files);
-  s_free(entry->root);
+  str_free(entry->root);
   free(entry);
   vec_remove(published, at);
 
   var index: int64 = 0;
   while (index < paths->len) {
     var other_path: string = *(string*)vec_get(paths, index);
-    publish_merged(other_path, !s_eq(other_path, path));
+    publish_merged(other_path, !str_equal(other_path, path));
     index = index + 1;
   }
 
@@ -1088,7 +1088,7 @@ export fn check_clear(path: string) {
 
 export fn check_cleanup() {
   run_cancel();
-  if (slen(temp_dir) > 0) {
+  if (str_length(temp_dir) > 0) {
     sys_rmdir_all(temp_dir);
   }
 }

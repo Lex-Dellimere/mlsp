@@ -19,10 +19,10 @@ struct PendingDecl {
 struct Parser {
   file: FileIndex*;
   text: string;
-  tokens: Tok*;
+  tokens: Token*;
   raw_index: int64*;
   count: int64;
-  eof: Tok;
+  eof: Token;
   frames: ScopeFrame*;
   frame_count: int64;
   frame_capacity: int64;
@@ -36,7 +36,7 @@ struct Parser {
   for_header_depth: int64;
 }
 
-fn token_at(parser: Parser*, pos: int64) -> Tok* {
+fn token_at(parser: Parser*, pos: int64) -> Token* {
   if (pos < 0 || pos >= parser->count) {
     return &parser->eof;
   }
@@ -53,33 +53,33 @@ fn start_at(parser: Parser*, pos: int64) -> int64 {
 }
 
 fn end_at(parser: Parser*, pos: int64) -> int64 {
-  var token: Tok* = token_at(parser, pos);
+  var token: Token* = token_at(parser, pos);
   return token->start + token->len;
 }
 
 fn raw_index_at(parser: Parser*, pos: int64) -> int64 {
   if (pos < 0 || pos >= parser->count) {
-    return parser->file->toks->n;
+    return parser->file->toks->count;
   }
 
   return parser->raw_index[pos];
 }
 
 fn text_at(parser: Parser*, pos: int64) -> string {
-  return s_sub(parser->text, start_at(parser, pos), end_at(parser, pos));
+  return str_substring(parser->text, start_at(parser, pos), end_at(parser, pos));
 }
 
 fn text_between(parser: Parser*, first: int64, end: int64) -> string {
   if (end <= first) {
-    return s_sub(parser->text, start_at(parser, first), start_at(parser, first));
+    return str_substring(parser->text, start_at(parser, first), start_at(parser, first));
   }
 
-  return s_sub(parser->text, start_at(parser, first), end_at(parser, end - 1));
+  return str_substring(parser->text, start_at(parser, first), end_at(parser, end - 1));
 }
 
 fn punct_byte(parser: Parser*, pos: int64) -> int32 {
-  var token: Tok* = token_at(parser, pos);
-  if (token->kind != T_PUNCT || token->len != 1) {
+  var token: Token* = token_at(parser, pos);
+  if (token->kind != TOKEN_PUNCTUATION || token->len != 1) {
     return 0;
   }
 
@@ -87,8 +87,8 @@ fn punct_byte(parser: Parser*, pos: int64) -> int32 {
 }
 
 fn is_punct_pair(parser: Parser*, pos: int64, first_byte: int32, second_byte: int32) -> bool {
-  var token: Tok* = token_at(parser, pos);
-  if (token->kind != T_PUNCT || token->len != 2) {
+  var token: Token* = token_at(parser, pos);
+  if (token->kind != TOKEN_PUNCTUATION || token->len != 2) {
     return false;
   }
 
@@ -97,21 +97,21 @@ fn is_punct_pair(parser: Parser*, pos: int64, first_byte: int32, second_byte: in
 }
 
 fn is_word(parser: Parser*, pos: int64, word: string) -> bool {
-  return kind_at(parser, pos) == T_IDENT && s_eq(text_at(parser, pos), word);
+  return kind_at(parser, pos) == TOKEN_IDENTIFIER && str_equal(text_at(parser, pos), word);
 }
 
 fn word_index(word: string, list: string) -> int64 {
-  var len: int64 = slen(list);
+  var len: int64 = str_length(list);
   var word_start: int64 = 0;
   var word_number: int64 = 0;
 
   while (word_start < len) {
     var word_end: int64 = word_start;
-    while (word_end < len && s_at(list, word_end) != 32) {
+    while (word_end < len && str_char_at(list, word_end) != 32) {
       word_end = word_end + 1;
     }
 
-    if (word_end - word_start == slen(word) && s_eq(word, s_sub(list, word_start, word_end))) {
+    if (word_end - word_start == str_length(word) && str_equal(word, str_substring(list, word_start, word_end))) {
       return word_number;
     }
 
@@ -123,8 +123,8 @@ fn word_index(word: string, list: string) -> int64 {
 }
 
 fn continues_line(parser: Parser*, pos: int64) -> bool {
-  var token: Tok* = token_at(parser, pos);
-  if (token->kind != T_PUNCT) {
+  var token: Token* = token_at(parser, pos);
+  if (token->kind != TOKEN_PUNCTUATION) {
     return false;
   }
 
@@ -139,7 +139,7 @@ fn continues_line(parser: Parser*, pos: int64) -> bool {
 }
 
 fn breaks_line(parser: Parser*, pos: int64) -> bool {
-  if (pos <= 0 || (token_at(parser, pos)->flags & F_NL) == 0) {
+  if (pos <= 0 || (token_at(parser, pos)->flags & FLAG_NEWLINE) == 0) {
     return false;
   }
 
@@ -147,19 +147,19 @@ fn breaks_line(parser: Parser*, pos: int64) -> bool {
 }
 
 fn starts_item(parser: Parser*, pos: int64) -> bool {
-  if (kind_at(parser, pos) != T_IDENT) {
+  if (kind_at(parser, pos) != TOKEN_IDENTIFIER) {
     return false;
   }
 
   var word: string = text_at(parser, pos);
   var keywords: string = "fn struct enum trait impl const var import export extern";
-  var next_is_name: bool = kind_at(parser, pos + 1) == T_IDENT;
+  var next_is_name: bool = kind_at(parser, pos + 1) == TOKEN_IDENTIFIER;
 
-  if (s_eq(word, "kernel")) {
+  if (str_equal(word, "kernel")) {
     return next_is_name || punct_byte(parser, pos + 1) == 40;
   }
 
-  if (s_eq(word, "type")) {
+  if (str_equal(word, "type")) {
     return next_is_name && (punct_byte(parser, pos + 2) == 61 || punct_byte(parser, pos + 2) == 60);
   }
 
@@ -171,7 +171,7 @@ fn starts_item(parser: Parser*, pos: int64) -> bool {
 }
 
 fn at_item_start(parser: Parser*, pos: int64) -> bool {
-  if ((token_at(parser, pos)->flags & F_COL0) == 0) {
+  if ((token_at(parser, pos)->flags & FLAG_COLUMN_ZERO) == 0) {
     return false;
   }
 
@@ -227,20 +227,20 @@ fn takes_trailing_doc(kind: int32) -> bool {
 }
 
 fn attach_doc(parser: Parser*, decl: Decl*, item_start: int64, item_end: int64) {
-  var tokens: Tok* = parser->tokens;
-  var token_count: int64 = parser->file->toks->n;
+  var tokens: Token* = parser->tokens;
+  var token_count: int64 = parser->file->toks->count;
   var raw: int64 = raw_index_at(parser, item_start);
   if (raw >= token_count) {
     return;
   }
 
   var comment: int64 = raw - 1;
-  var gap: int32 = tokens[raw].nl;
+  var gap: int32 = tokens[raw].newlines;
   var first: int64 = -1;
   var last: int64 = -1;
 
-  while (comment >= 0 && gap == 1 && tokens[comment].kind == T_LINE_COMMENT) {
-    if (comment > 0 && tokens[comment].nl == 0 && tokens[comment - 1].kind != T_OTHER) {
+  while (comment >= 0 && gap == 1 && tokens[comment].kind == TOKEN_LINE_COMMENT) {
+    if (comment > 0 && tokens[comment].newlines == 0 && tokens[comment - 1].kind != TOKEN_OTHER) {
       break;
     }
 
@@ -249,12 +249,12 @@ fn attach_doc(parser: Parser*, decl: Decl*, item_start: int64, item_end: int64) 
     }
 
     first = comment;
-    gap = tokens[comment].nl;
+    gap = tokens[comment].newlines;
     comment = comment - 1;
   }
 
   var after_end: int64 = raw_index_at(parser, item_end - 1) + 1;
-  if (after_end < token_count && tokens[after_end].kind == T_PUNCT && tokens[after_end].nl == 0 &&
+  if (after_end < token_count && tokens[after_end].kind == TOKEN_PUNCTUATION && tokens[after_end].newlines == 0 &&
       parser->text.chars[tokens[after_end].start] == 44) {
     after_end = after_end + 1;
   }
@@ -263,7 +263,7 @@ fn attach_doc(parser: Parser*, decl: Decl*, item_start: int64, item_end: int64) 
     decl->doc_start = tokens[first].start;
     decl->doc_end = tokens[last].start + tokens[last].len;
   } else if (item_end > item_start && after_end < token_count &&
-      tokens[after_end].kind == T_LINE_COMMENT && tokens[after_end].nl == 0 &&
+      tokens[after_end].kind == TOKEN_LINE_COMMENT && tokens[after_end].newlines == 0 &&
       takes_trailing_doc(decl->kind)) {
     decl->doc_start = tokens[after_end].start;
     decl->doc_end = tokens[after_end].start + tokens[after_end].len;
@@ -308,7 +308,7 @@ fn finish_decl(parser: Parser*, decl: Decl*, item_start: int64, item_end: int64,
 
 fn is_type_clause_word(parser: Parser*, pos: int64) -> bool {
   var words: string = "where with forbids requires provides reference explain in";
-  if (kind_at(parser, pos) != T_IDENT) {
+  if (kind_at(parser, pos) != TOKEN_IDENTIFIER) {
     return false;
   }
 
@@ -363,7 +363,7 @@ fn type_end(parser: Parser*, start: int64) -> int64 {
       if (paren_depth < 16) {
         angle_depth = saved_angles[paren_depth];
       }
-    } else if (byte == 60 && kind_at(parser, pos - 1) == T_IDENT) {
+    } else if (byte == 60 && kind_at(parser, pos - 1) == TOKEN_IDENTIFIER) {
       angle_depth = angle_depth + 1;
     } else if (byte == 62 && angle_depth > 0) {
       angle_depth = angle_depth - 1;
@@ -498,7 +498,7 @@ fn skip_attributes(parser: Parser*, start: int64) -> int64 {
 
   while (punct_byte(parser, pos) == 64) {
     pos = pos + 1;
-    if (kind_at(parser, pos) == T_IDENT) {
+    if (kind_at(parser, pos) == TOKEN_IDENTIFIER) {
       pos = pos + 1;
     }
 
@@ -531,7 +531,7 @@ fn parse_generics(parser: Parser*, start: int64, decl: Decl*) -> int64 {
       angle_depth = angle_depth - 1;
     } else if (byte == 44 && angle_depth == 1) {
       want_name = true;
-    } else if (want_name && angle_depth == 1 && kind_at(parser, pos) == T_IDENT) {
+    } else if (want_name && angle_depth == 1 && kind_at(parser, pos) == TOKEN_IDENTIFIER) {
       var generic: Decl* = new_decl(parser, K_TYPE, pos);
       set_name(parser, generic, pos);
       generic->sig = generic->name;
@@ -587,7 +587,7 @@ fn parse_params(parser: Parser*, start: int64, fn_decl: Decl*, out: Vec*) -> int
       return pos;
     }
 
-    if (kind_at(parser, pos) == T_IDENT && punct_byte(parser, pos + 1) == 58) {
+    if (kind_at(parser, pos) == TOKEN_IDENTIFIER && punct_byte(parser, pos + 1) == 58) {
       pos = parse_param(parser, pos, fn_decl, out, open_offset);
     } else {
       pos = pos + 1;
@@ -663,7 +663,7 @@ fn is_literal_brace(parser: Parser*, pos: int64) -> bool {
     return true;
   }
 
-  if (kind_at(parser, pos + 1) != T_IDENT || punct_byte(parser, pos + 2) != 58) {
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punct_byte(parser, pos + 2) != 58) {
     return false;
   }
 
@@ -783,7 +783,7 @@ fn bind_local(
 }
 
 fn parse_local(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
-  if (kind_at(parser, pos + 1) != T_IDENT) {
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER) {
     return pos + 1;
   }
 
@@ -815,7 +815,7 @@ fn parse_for(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
     after = type_end(parser, after + 1);
   }
 
-  if (kind_at(parser, pos + 1) != T_IDENT || !is_word(parser, after, "in")) {
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || !is_word(parser, after, "in")) {
     return pos + 1;
   }
 
@@ -827,12 +827,12 @@ fn parse_for(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
 
 fn parse_case(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
   var after: int64 = pos + 2;
-  while (punct_byte(parser, after) == 46 && kind_at(parser, after + 1) == T_IDENT) {
+  while (punct_byte(parser, after) == 46 && kind_at(parser, after + 1) == TOKEN_IDENTIFIER) {
     after = after + 2;
   }
 
-  if (kind_at(parser, pos + 1) != T_IDENT || punct_byte(parser, after) != 40 ||
-      kind_at(parser, after + 1) != T_IDENT || punct_byte(parser, after + 2) != 41 ||
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punct_byte(parser, after) != 40 ||
+      kind_at(parser, after + 1) != TOKEN_IDENTIFIER || punct_byte(parser, after + 2) != 41 ||
       punct_byte(parser, after + 3) != 58) {
     return pos + 1;
   }
@@ -855,11 +855,11 @@ fn parse_case(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
 
 fn parse_lambda(parser: Parser*, pos: int64, fn_decl: Decl*) -> int64 {
   var after: int64 = pos + 1;
-  if (kind_at(parser, after) == T_IDENT) {
+  if (kind_at(parser, after) == TOKEN_IDENTIFIER) {
     after = after + 1;
   }
 
-  if (punct_byte(parser, after) != 40 || kind_at(parser, after + 1) != T_IDENT ||
+  if (punct_byte(parser, after) != 40 || kind_at(parser, after + 1) != TOKEN_IDENTIFIER ||
       punct_byte(parser, after + 2) != 58) {
     return pos + 1;
   }
@@ -921,11 +921,11 @@ fn scan_body(parser: Parser*, start: int64, limit: int64, fn_decl: Decl*, block:
       break;
     }
 
-    if (kind == T_PUNCT && scan_punct(parser, pos) && block) {
+    if (kind == TOKEN_PUNCTUATION && scan_punct(parser, pos) && block) {
       return pos + 1;
     }
 
-    if (kind == T_IDENT) {
+    if (kind == TOKEN_IDENTIFIER) {
       pos = scan_word(parser, pos, fn_decl);
     } else {
       pos = pos + 1;
@@ -944,7 +944,7 @@ fn scan_body(parser: Parser*, start: int64, limit: int64, fn_decl: Decl*, block:
 
 fn parse_expression_body(parser: Parser*, start: int64, decl: Decl*) -> int64 {
   var pos: int64 = start + 1;
-  if (kind_at(parser, pos) == T_STR && (punct_byte(parser, pos + 1) == 59 ||
+  if (kind_at(parser, pos) == TOKEN_STRING && (punct_byte(parser, pos + 1) == 59 ||
       punct_byte(parser, pos + 1) == 123 || pos + 1 >= parser->count ||
       breaks_line(parser, pos + 1))) {
     pos = pos + 1;
@@ -978,7 +978,7 @@ fn parse_fn(
     pos = matching_end(parser, pos, 40, 41);
   }
 
-  if (kind_at(parser, pos) != T_IDENT) {
+  if (kind_at(parser, pos) != TOKEN_IDENTIFIER) {
     return pos;
   }
 
@@ -1003,7 +1003,7 @@ fn parse_fn(
   }
 
   pos = header_end(parser, pos);
-  decl->sig = s_sub(parser->text, decl->start, end_at(parser, pos - 1));
+  decl->sig = str_substring(parser->text, decl->start, end_at(parser, pos - 1));
 
   if (punct_byte(parser, pos) == 123) {
     decl->body_start = start_at(parser, pos);
@@ -1062,9 +1062,9 @@ fn parse_variant(parser: Parser*, pos: int64, enum_decl: Decl*) -> int64 {
 
 fn parse_member(parser: Parser*, pos: int64, container: Decl*) -> int64 {
   var after_attrs: int64 = skip_attributes(parser, pos);
-  var next_is_name: bool = kind_at(parser, after_attrs + 1) == T_IDENT;
+  var next_is_name: bool = kind_at(parser, after_attrs + 1) == TOKEN_IDENTIFIER;
 
-  if (container->kind == K_ENUM && kind_at(parser, pos) == T_IDENT) {
+  if (container->kind == K_ENUM && kind_at(parser, pos) == TOKEN_IDENTIFIER) {
     return parse_variant(parser, pos, container);
   }
 
@@ -1072,7 +1072,7 @@ fn parse_member(parser: Parser*, pos: int64, container: Decl*) -> int64 {
     return parse_fn(parser, pos, after_attrs, false, K_METHOD, container);
   }
 
-  if (container->kind == K_STRUCT && kind_at(parser, after_attrs) == T_IDENT &&
+  if (container->kind == K_STRUCT && kind_at(parser, after_attrs) == TOKEN_IDENTIFIER &&
       punct_byte(parser, after_attrs + 1) == 58) {
     return parse_field(parser, pos, after_attrs, container);
   }
@@ -1120,7 +1120,7 @@ fn new_named_decl(
   pos: int64,
   exported: bool
 ) -> Decl* {
-  if (kind_at(parser, pos) != T_IDENT) {
+  if (kind_at(parser, pos) != TOKEN_IDENTIFIER) {
     return 0;
   }
 
@@ -1198,7 +1198,7 @@ fn parse_impl(parser: Parser*, item_start: int64, start: int64, exported: bool) 
     var end: int64 = type_end(parser, pos + 1);
     decl->name = text_between(parser, pos + 1, end);
     decl->name_start = start_at(parser, pos + 1);
-    decl->name_end = decl->name_start + slen(decl->name);
+    decl->name_end = decl->name_start + str_length(decl->name);
     pos = end;
   }
 
@@ -1322,7 +1322,7 @@ fn parse_rule(
   }
 
   pos = body_open(parser, pos);
-  decl->sig = s_sub(parser->text, decl->start, end_at(parser, pos - 1));
+  decl->sig = str_substring(parser->text, decl->start, end_at(parser, pos - 1));
   if (punct_byte(parser, pos) == 123) {
     pos = matching_end(parser, pos, 123, 125);
   } else if (punct_byte(parser, pos) == 59) {
@@ -1351,7 +1351,7 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
     }
   }
 
-  if (kind_at(parser, pos) != T_STR) {
+  if (kind_at(parser, pos) != TOKEN_STRING) {
     return pos;
   }
 
@@ -1359,15 +1359,15 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
   import_entry->str_start = start_at(parser, pos);
   import_entry->str_end = end_at(parser, pos);
   var path_end: int64 = import_entry->str_end - 1;
-  if ((token_at(parser, pos)->flags & F_UNTERM) != 0) {
+  if ((token_at(parser, pos)->flags & FLAG_UNTERMINATED) != 0) {
     path_end = import_entry->str_end;
   }
 
-  import_entry->path = s_sub(parser->text, import_entry->str_start + 1, path_end);
+  import_entry->path = str_substring(parser->text, import_entry->str_start + 1, path_end);
 
   var index: int64 = open_brace + 1;
   while (open_brace >= 0 && index < pos && punct_byte(parser, index) != 125) {
-    if (kind_at(parser, index) == T_IDENT) {
+    if (kind_at(parser, index) == TOKEN_IDENTIFIER) {
       var name_decl: Decl* = new_decl(parser, K_VAR, index);
       set_name(parser, name_decl, index);
       name_decl->sig = name_decl->name;
@@ -1378,12 +1378,12 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
   }
 
   pos = pos + 1;
-  if (is_word(parser, pos, "as") && kind_at(parser, pos + 1) == T_IDENT) {
+  if (is_word(parser, pos, "as") && kind_at(parser, pos + 1) == TOKEN_IDENTIFIER) {
     import_entry->alias = text_at(parser, pos + 1);
     pos = pos + 2;
   }
 
-  if (is_word(parser, pos, "if") && kind_at(parser, pos + 1) == T_IDENT) {
+  if (is_word(parser, pos, "if") && kind_at(parser, pos + 1) == TOKEN_IDENTIFIER) {
     import_entry->guard = text_at(parser, pos + 1);
     pos = pos + 2;
   }
@@ -1452,28 +1452,28 @@ fn parse_item(parser: Parser*, start: int64) -> int64 {
 
 fn split_method_name(decl: Decl*, types: Map*) {
   var name: string = decl->name;
-  var len: int64 = slen(name);
-  var on_pointer: bool = len > 5 && s_ends(name, "__ptr");
+  var len: int64 = str_length(name);
+  var on_pointer: bool = len > 5 && str_has_suffix(name, "__ptr");
   if (on_pointer) {
     len = len - 5;
   }
 
-  var base: string = s_sub(name, 0, len);
+  var base: string = str_substring(name, 0, len);
   var cut: int64 = -1;
   var index: int64 = len - 2;
 
   while (index >= 1 && cut < 0) {
-    if (s_at(base, index) == 95 && map_has(types, s_sub(base, 0, index))) {
+    if (str_char_at(base, index) == 95 && map_has(types, str_substring(base, 0, index))) {
       cut = index;
     }
 
     index = index - 1;
   }
 
-  var capitalized: bool = len > 2 && s_at(base, 0) >= 65 && s_at(base, 0) <= 90;
+  var capitalized: bool = len > 2 && str_char_at(base, 0) >= 65 && str_char_at(base, 0) <= 90;
   index = 1;
   while (capitalized && cut < 0 && index < len - 1) {
-    if (s_at(base, index) == 95) {
+    if (str_char_at(base, index) == 95) {
       cut = index;
     }
 
@@ -1481,14 +1481,14 @@ fn split_method_name(decl: Decl*, types: Map*) {
   }
 
   if (cut > 0) {
-    decl->owner = s_sub(base, 0, cut);
-    decl->mname = s_sub(base, cut + 1, len);
+    decl->owner = str_substring(base, 0, cut);
+    decl->mname = str_substring(base, cut + 1, len);
     decl->is_ptr_method = on_pointer;
   }
 }
 
 fn add_name(file: FileIndex*, decl: Decl*) {
-  if (decl->kind != K_IMPL && slen(decl->name) > 0 && !map_has(file->names, decl->name)) {
+  if (decl->kind != K_IMPL && str_length(decl->name) > 0 && !map_has(file->names, decl->name)) {
     map_put(file->names, decl->name, (rawptr)decl);
   }
 }
@@ -1538,20 +1538,20 @@ fn index_names(file: FileIndex*) {
 
 export fn idx_parse(path: string, text: string, generation: int64) -> FileIndex* {
   var file: FileIndex* = fi_new(path, text, generation);
-  var lexed: Toks* = file->toks;
+  var lexed: TokenList* = file->toks;
   var parser: Parser;
 
   parser.file = file;
   parser.text = file->text;
-  parser.tokens = lexed->t;
-  parser.eof.start = slen(file->text);
-  parser.raw_index = (int64*)must_alloc((lexed->ncode + 1) * 8);
+  parser.tokens = lexed->items;
+  parser.eof.start = str_length(file->text);
+  parser.raw_index = (int64*)must_alloc((lexed->code_count + 1) * 8);
 
   var index: int64 = 0;
-  while (index < lexed->ncode) {
+  while (index < lexed->code_count) {
     var raw: int64 = lexed->code[index];
-    if (raw >= 0 && raw < lexed->n && (lexed->t[raw].flags & F_INTERP) == 0 &&
-        lexed->t[raw].kind != T_OTHER) {
+    if (raw >= 0 && raw < lexed->count && (lexed->items[raw].flags & FLAG_INTERPOLATION) == 0 &&
+        lexed->items[raw].kind != TOKEN_OTHER) {
       parser.raw_index[parser.count] = raw;
       parser.count = parser.count + 1;
     }

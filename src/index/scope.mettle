@@ -51,7 +51,7 @@ fn rs_find_name(fi: FileIndex*, name: string, types_only: bool) -> Decl* {
 export fn rs_file_for_path(path: string) -> FileIndex* {
   var files: Vec* = rs_program_files();
   var i: int64 = 0;
-  while (i < files->len && slen(path) > 0) {
+  while (i < files->len && str_length(path) > 0) {
     if (sys_path_eq(((FileIndex*)vec_get(files, i))->path, path)) {
       return (FileIndex*)vec_get(files, i);
     }
@@ -66,7 +66,7 @@ export fn rs_alias_module(fi: FileIndex*, name: string) -> FileIndex* {
   var i: int64 = 0;
   while (fi != 0 && i < fi->imports->len) {
     var import_info: Import* = (Import*)vec_get(fi->imports, i);
-    if (slen(import_info->alias) > 0 && s_eq(import_info->alias, name)) {
+    if (str_length(import_info->alias) > 0 && str_equal(import_info->alias, name)) {
       rs_program_files();
       return rs_file_for_path(import_info->resolved);
     }
@@ -80,7 +80,7 @@ export fn rs_alias_module(fi: FileIndex*, name: string) -> FileIndex* {
 export fn rs_child_named(parent: Decl*, name: string) -> Decl* {
   var i: int64 = 0;
   while (i < parent->kids->len) {
-    if (s_eq(((Decl*)vec_get(parent->kids, i))->name, name)) {
+    if (str_equal(((Decl*)vec_get(parent->kids, i))->name, name)) {
       return (Decl*)vec_get(parent->kids, i);
     }
 
@@ -125,24 +125,24 @@ export fn rs_resolve_type(scope_file: FileIndex*, text: string,
     var head: string = rs_type_head(resolved->text);
     var after_head: int64 = rs_after_type_head(resolved->text);
 
-    if (slen(head) == 0 || rs_is_builtin_type(head)) {
+    if (str_length(head) == 0 || rs_is_builtin_type(head)) {
       return;
     }
 
-    if (after_head < slen(resolved->text) &&
-        s_at(resolved->text, after_head) == 46) {
+    if (after_head < str_length(resolved->text) &&
+        str_char_at(resolved->text, after_head) == 46) {
       var module: FileIndex* = rs_alias_module(resolved->scope_file, head);
       if (module == 0) {
         return;
       }
 
-      resolved->text = s_trim(s_from(resolved->text, after_head + 1));
+      resolved->text = str_strip(str_substring_from(resolved->text, after_head + 1));
       resolved->scope_file = module;
       continue;
     }
 
     var decl: Decl* = rs_find_name(resolved->scope_file, head, true);
-    if (decl == 0 || decl->kind != K_TYPE || slen(decl->type_text) == 0) {
+    if (decl == 0 || decl->kind != K_TYPE || str_length(decl->type_text) == 0) {
       resolved->decl = decl;
       return;
     }
@@ -289,7 +289,7 @@ fn rs_find_local(fi: FileIndex*, name: string) -> Decl* {
       var candidate: Decl* = (Decl*)vec_get(decls, i);
       var visible: bool = candidate->vis_start >= 0 &&
           candidate->vis_start <= rs_seen_from &&
-          rs_seen_from < candidate->vis_end && s_eq(candidate->name, name);
+          rs_seen_from < candidate->vis_end && str_equal(candidate->name, name);
 
       if (visible && (best == 0 || candidate->vis_start >= best->vis_start)) {
         best = candidate;
@@ -310,7 +310,7 @@ fn rs_generic_in(decl: Decl*, name: string) -> Decl* {
     var generic: Decl* = (Decl*)vec_get(decl->generics, i);
     var in_range: bool = generic->vis_start <= rs_seen_from &&
         rs_seen_from <= generic->vis_end;
-    if (in_range && s_eq(generic->name, name)) {
+    if (in_range && str_equal(generic->name, name)) {
       return generic;
     }
 
@@ -366,7 +366,7 @@ export fn rs_lookup_name(fi: FileIndex*, token: int64) -> Decl* {
 }
 
 fn rs_type_function(head: string, name: string, suffix: string) -> Decl* {
-  var key: Buf* = buf_new(slen(head) + slen(name) + 16);
+  var key: Buf* = buf_new(str_length(head) + str_length(name) + 16);
   defer buf_free(key);
   buf_str(key, head);
   buf_byte(key, 95);
@@ -393,12 +393,12 @@ fn rs_impl_function(head: string, name: string) -> Decl* {
   var i: int64 = 0;
   var found: Decl* = 0;
 
-  while (found == 0 && slen(head) > 0 && i < files->len) {
+  while (found == 0 && str_length(head) > 0 && i < files->len) {
     var file: FileIndex* = (FileIndex*)vec_get(files, i);
     var j: int64 = 0;
     while (found == 0 && j < file->decls->len) {
       var decl: Decl* = (Decl*)vec_get(file->decls, j);
-      if (decl->kind == K_IMPL && s_eq(rs_type_head(decl->name), head)) {
+      if (decl->kind == K_IMPL && str_equal(rs_type_head(decl->name), head)) {
         found = rs_child_named(decl, name);
       }
 
@@ -412,7 +412,7 @@ fn rs_impl_function(head: string, name: string) -> Decl* {
 }
 
 fn rs_find_method(head: string, name: string, arrow: bool) -> Decl* {
-  if (slen(head) == 0) {
+  if (str_length(head) == 0) {
     return 0;
   }
 

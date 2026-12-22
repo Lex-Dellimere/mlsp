@@ -21,18 +21,18 @@ var exit_code: int32 = 1;
 
 fn add_root_uri(uri: string) {
   var path: string = uri_to_path(uri);
-  if (slen(path) > 0) {
+  if (str_length(path) > 0) {
     var real: string = sys_realpath(path);
-    if (slen(real) > 0) {
+    if (str_length(real) > 0) {
       cfg_add_root(real);
     } else {
       cfg_add_root(path);
     }
 
-    s_free(real);
+    str_free(real);
   }
 
-  s_free(path);
+  str_free(path);
 }
 
 fn want_utf8(params: JNode*) -> bool {
@@ -43,7 +43,7 @@ fn want_utf8(params: JNode*) -> bool {
 
   var encoding: JNode* = encodings->first;
   while (encoding != 0) {
-    if (encoding->kind == J_STR && s_eq(encoding->s, "utf-8")) {
+    if (encoding->kind == J_STR && str_equal(encoding->s, "utf-8")) {
       return true;
     }
 
@@ -81,9 +81,9 @@ fn on_initialize(id: JNode*, params: JNode*) {
     }
   }
 
-  if (slen(j_str(params, "rootUri")) > 0) {
+  if (str_length(j_str(params, "rootUri")) > 0) {
     add_root_uri(j_str(params, "rootUri"));
-  } else if (slen(j_str(params, "rootPath")) > 0) {
+  } else if (str_length(j_str(params, "rootPath")) > 0) {
     cfg_add_root(j_str(params, "rootPath"));
   }
 
@@ -133,7 +133,7 @@ fn on_did_open(params: JNode*) {
     j_str(text_document, "text"),
     j_int(text_document, "version", 0)
   );
-  if (slen(doc->path) > 0) {
+  if (str_length(doc->path) > 0) {
     check_request(doc->path, true, 0);
   }
 }
@@ -171,7 +171,7 @@ fn on_did_change(params: JNode*) {
     change = change->next;
   }
 
-  if (slen(doc->path) > 0) {
+  if (str_length(doc->path) > 0) {
     check_request(doc->path, false, check_quiet_ms());
   }
 }
@@ -187,7 +187,7 @@ fn on_did_save(params: JNode*) {
     doc_replace_all(doc, text->s);
   }
 
-  if (slen(doc->path) > 0) {
+  if (str_length(doc->path) > 0) {
     check_request(doc->path, true, 0);
   }
 }
@@ -198,17 +198,17 @@ fn on_did_close(params: JNode*) {
     return;
   }
 
-  var path: string = s_dup(doc->path);
+  var path: string = str_copy(doc->path);
   doc_close(doc->uri);
-  if (slen(path) > 0) {
+  if (str_length(path) > 0) {
     check_clear(path);
   }
 
-  s_free(path);
+  str_free(path);
 }
 
 fn on_request(id: JNode*, method_name: string, params: JNode*) {
-  if (s_eq(method_name, "initialize")) {
+  if (str_equal(method_name, "initialize")) {
     on_initialize(id, params);
     return;
   }
@@ -223,7 +223,7 @@ fn on_request(id: JNode*, method_name: string, params: JNode*) {
     return;
   }
 
-  if (s_eq(method_name, "shutdown")) {
+  if (str_equal(method_name, "shutdown")) {
     shutting_down = true;
     rpc_respond(id, "null");
     return;
@@ -241,7 +241,7 @@ fn on_request(id: JNode*, method_name: string, params: JNode*) {
 }
 
 fn on_notification(method_name: string, params: JNode*) {
-  if (s_eq(method_name, "exit")) {
+  if (str_equal(method_name, "exit")) {
     exit_requested = true;
     if (shutting_down) {
       exit_code = 0;
@@ -254,13 +254,13 @@ fn on_notification(method_name: string, params: JNode*) {
     return;
   }
 
-  if (s_eq(method_name, "textDocument/didOpen")) {
+  if (str_equal(method_name, "textDocument/didOpen")) {
     on_did_open(params);
-  } else if (s_eq(method_name, "textDocument/didChange")) {
+  } else if (str_equal(method_name, "textDocument/didChange")) {
     on_did_change(params);
-  } else if (s_eq(method_name, "textDocument/didSave")) {
+  } else if (str_equal(method_name, "textDocument/didSave")) {
     on_did_save(params);
-  } else if (s_eq(method_name, "textDocument/didClose")) {
+  } else if (str_equal(method_name, "textDocument/didClose")) {
     on_did_close(params);
   }
 }
@@ -277,7 +277,7 @@ fn handle(body: string) {
   var id: JNode* = j_get(msg, "id");
   var method_name: string = j_str(msg, "method");
   var params: JNode* = j_get(msg, "params");
-  if (slen(method_name) == 0) {
+  if (str_length(method_name) == 0) {
     arena_free(arena);
     return;
   }
