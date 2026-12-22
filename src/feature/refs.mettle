@@ -13,417 +13,434 @@ import "mlsp/index/resolve";
 import "mlsp/feature/common";
 import "mfmt/sys/sys";
 
-struct RfJob {
+struct ReferenceJob {
   path: string;
   name: string;
-  mname: string;
-  start: int64;
-  is_ptr: bool;
-  local: bool;
-  owns_fns: bool;
+  member_name: string;
+  name_start: int64;
+  is_pointer_form: bool;
+  is_local: bool;
+  owns_functions: bool;
   is_field: bool;
-  decl_too: bool;
-  rename: bool;
-  newname: string;
-  bad: bool;
+  include_decl: bool;
+  is_rename: bool;
+  new_name: string;
+  failed: bool;
 }
 
-fn rf_null(out: Buf*) -> bool {
+fn write_null(out: Buf*) -> bool {
   buf_str(out, "null");
   return true;
 }
 
-fn rf_job_new(d: Decl*) -> RfJob* {
-  var j: RfJob* = new RfJob;
-  j->path = str_copy(d->file->path);
-  j->name = str_copy(d->name);
-  j->mname = str_copy(d->mname);
-  j->start = d->name_start;
-  j->is_ptr = d->is_ptr_method;
-  j->local = d->kind == K_LOCAL || d->kind == K_PARAM ||
-             (d->kind == K_TYPE && d->parent != 0);
-  j->owns_fns = d->kind == K_STRUCT || d->kind == K_ENUM;
-  j->is_field = d->kind == K_FIELD;
-  j->newname = "";
-  return j;
+fn reference_job_new(decl: Decl*) -> ReferenceJob* {
+  var job: ReferenceJob* = new ReferenceJob;
+  job->path = str_copy(decl->file->path);
+  job->name = str_copy(decl->name);
+  job->member_name = str_copy(decl->mname);
+  job->name_start = decl->name_start;
+  job->is_pointer_form = decl->is_ptr_method;
+  job->is_local = decl->kind == K_LOCAL || decl->kind == K_PARAM ||
+      (decl->kind == K_TYPE && decl->parent != 0);
+  job->owns_functions = decl->kind == K_STRUCT || decl->kind == K_ENUM;
+  job->is_field = decl->kind == K_FIELD;
+  job->new_name = "";
+  return job;
 }
 
-fn rf_job_free(j: RfJob*) {
-  str_free(j->path);
-  str_free(j->name);
-  str_free(j->mname);
-  free(j);
+fn reference_job_free(job: ReferenceJob*) {
+  str_free(job->path);
+  str_free(job->name);
+  str_free(job->member_name);
+  free(job);
 }
 
-fn rf_file_at(v: Vec*, i: int64) -> string {
-  return str_from_cstr((cstring)vec_get(v, i));
+fn path_at(paths: Vec*, index: int64) -> string {
+  return str_from_cstr((cstring)vec_get(paths, index));
 }
 
-fn rf_hidden(path: string) -> bool {
-  var k: int64 = str_search_last_byte(path, 47);
-  if (str_search_last_byte(path, 92) > k) {
-    k = str_search_last_byte(path, 92);
+fn is_hidden_copy(path: string) -> bool {
+  var separator: int64 = str_search_last_byte(path, 47);
+  if (str_search_last_byte(path, 92) > separator) {
+    separator = str_search_last_byte(path, 92);
   }
 
-  return str_has_suffix(path, ".mlsp.mettle") && str_char_at(path, k + 1) == 46;
+  return str_has_suffix(path, ".mlsp.mettle") && str_char_at(path, separator + 1) == 46;
 }
 
-fn rf_add(v: Vec*, seen: Map*, path: string) {
-  if (rf_hidden(path) || map_has(seen, path)) {
+fn add_path(paths: Vec*, seen: Map*, path: string) {
+  if (is_hidden_copy(path) || map_has(seen, path)) {
     return;
   }
 
-  var c: string = str_copy(path);
-  map_put(seen, c, (rawptr)c.chars);
-  vec_push(v, (rawptr)c.chars);
+  var copy: string = str_copy(path);
+  map_put(seen, copy, (rawptr)copy.chars);
+  vec_push(paths, (rawptr)copy.chars);
 }
 
-fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
-  var v: Vec* = vec_new();
+fn paths_to_search(job: ReferenceJob*, file: FileIndex*) -> Vec* {
+  var paths: Vec* = vec_new();
   var seen: Map* = map_new(64);
 
-  if (!j->local) {
-    rf_add(v, seen, fi->path);
+  if (!job->is_local) {
+    add_path(paths, seen, file->path);
   }
 
-  rf_add(v, seen, j->path);
+  add_path(paths, seen, job->path);
 
-  if (!j->local) {
-    var prog: Vec* = idx_program(fi);
-    var i: int64 = 0;
-    while (i < prog->len) {
-      rf_add(v, seen, ((FileIndex*)vec_get(prog, i))->path);
-      i = i + 1;
+  if (!job->is_local) {
+    var program: Vec* = idx_program(file);
+    var index: int64 = 0;
+    while (index < program->len) {
+      add_path(paths, seen, ((FileIndex*)vec_get(program, index))->path);
+      index = index + 1;
     }
 
-    var ws: Vec* = vec_new();
-    idx_workspace(ws);
-    i = 0;
-    while (i < ws->len) {
-      rf_add(v, seen, rf_file_at(ws, i));
-      i = i + 1;
+    var workspace: Vec* = vec_new();
+    idx_workspace(workspace);
+    index = 0;
+    while (index < workspace->len) {
+      add_path(paths, seen, path_at(workspace, index));
+      index = index + 1;
     }
 
-    vec_free(ws);
+    vec_free(workspace);
   }
 
   map_free(seen);
-  return v;
+  return paths;
 }
 
-fn rf_under(path: string, root: string) -> bool {
+fn is_path_under(path: string, root: string) -> bool {
   return str_length(root) > 0 && str_length(path) > str_length(root) &&
          sys_path_eq(str_substring(path, 0, str_length(root)), root) &&
          str_char_at(path, str_length(root)) == 47;
 }
 
-fn rf_editable(path: string) -> bool {
-  return cfg_in_workspace(path) && !rf_under(path, cfg_stdlib());
+fn is_editable(path: string) -> bool {
+  return cfg_in_workspace(path) && !is_path_under(path, cfg_stdlib());
 }
 
-fn rf_renamable(d: Decl*) -> bool {
-  return d != 0 && str_length(d->name) > 0 && d->kind != K_IMPL &&
-         d->kind != K_EXTERN_FN && d->kind != K_EXTERN_VAR &&
-         rf_editable(d->file->path);
+fn is_renamable(decl: Decl*) -> bool {
+  return decl != 0 && str_length(decl->name) > 0 && decl->kind != K_IMPL &&
+         decl->kind != K_EXTERN_FN && decl->kind != K_EXTERN_VAR &&
+         is_editable(decl->file->path);
 }
 
-fn rf_tail(is_ptr: bool) -> int64 {
-  if (is_ptr) {
+fn pointer_suffix_length(is_pointer_form: bool) -> int64 {
+  if (is_pointer_form) {
     return 5;
   }
 
   return 0;
 }
 
-fn rf_mstart(name: string, mname: string, is_ptr: bool) -> int64 {
-  return str_length(name) - str_length(mname) - rf_tail(is_ptr);
+fn member_name_start(name: string, member_name: string, is_pointer_form: bool) -> int64 {
+  return str_length(name) - str_length(member_name) - pointer_suffix_length(is_pointer_form);
 }
 
-fn rf_old_name(d: Decl*) -> string {
-  if (str_length(d->mname) > 0) {
-    return d->mname;
+fn current_name(decl: Decl*) -> string {
+  if (str_length(decl->mname) > 0) {
+    return decl->mname;
   }
 
-  return d->name;
+  return decl->name;
 }
 
-fn rf_cursor_ok(d: Decl*, text: string) -> bool {
-  return str_equal(text, d->name) ||
-         (str_length(d->mname) > 0 && str_equal(text, d->mname));
+fn cursor_is_on_name(decl: Decl*, text: string) -> bool {
+  return str_equal(text, decl->name) ||
+         (str_length(decl->mname) > 0 && str_equal(text, decl->mname));
 }
 
-fn rf_listed(list: string, s: string) -> bool {
-  var pad: string = str_concat3(" ", s, " ");
-  var r: bool = str_search(list, pad) >= 0;
-  str_free(pad);
-  return r;
+fn is_listed_word(list: string, word: string) -> bool {
+  var padded: string = str_concat3(" ", word, " ");
+  var found: bool = str_search(list, padded) >= 0;
+  str_free(padded);
+  return found;
 }
 
-fn rf_reserved(s: string) -> bool {
-  return rf_listed(" asm barrier break case const continue default ", s) ||
-         rf_listed(" defer dispatch else enum errdefer export extern ", s) ||
-         rf_listed(" fn for if impl import import_str match method new ", s) ||
-         rf_listed(" private return struct switch this trait var where ", s) ||
-         rf_listed(" while workgroup float32 float64 int8 int16 int32 ", s) ||
-         rf_listed(" int64 string uint8 uint16 uint32 uint64 ", s) ||
-         rf_listed(" bool char cstring rawptr true false ", s);
+fn is_reserved_name(name: string) -> bool {
+  return is_listed_word(" asm barrier break case const continue default ", name) ||
+         is_listed_word(" defer dispatch else enum errdefer export extern ", name) ||
+         is_listed_word(" fn for if impl import import_str match method new ", name) ||
+         is_listed_word(" private return struct switch this trait var where ", name) ||
+         is_listed_word(" while workgroup float32 float64 int8 int16 int32 ", name) ||
+         is_listed_word(" int64 string uint8 uint16 uint32 uint64 ", name) ||
+         is_listed_word(" bool char cstring rawptr true false ", name);
 }
 
-fn rf_new_ok(d: Decl*, new_name: string) -> bool {
-  return is_identifier_name(new_name) && !rf_reserved(new_name) &&
-         !str_equal(new_name, rf_old_name(d));
+fn can_rename_to(decl: Decl*, new_name: string) -> bool {
+  return is_identifier_name(new_name) && !is_reserved_name(new_name) &&
+         !str_equal(new_name, current_name(decl));
 }
 
-fn rf_is_method_of(j: RfJob*, text: string) -> bool {
-  return j->rename && j->owns_fns && str_length(text) > str_length(j->name) + 1 &&
-         str_has_prefix(text, j->name) && str_char_at(text, str_length(j->name)) == 95;
+fn is_owned_method_name(job: ReferenceJob*, text: string) -> bool {
+  return job->is_rename && job->owns_functions && str_length(text) > str_length(job->name) + 1 &&
+         str_has_prefix(text, job->name) && str_char_at(text, str_length(job->name)) == 95;
 }
 
-fn rf_hit(j: RfJob*, fi: FileIndex*, t: Token*, text: string) -> bool {
-  if (t->start == j->start && str_equal(fi->path, j->path)) {
-    return j->decl_too;
+fn is_reference(job: ReferenceJob*, file: FileIndex*, token: Token*, text: string) -> bool {
+  if (token->start == job->name_start && str_equal(file->path, job->path)) {
+    return job->include_decl;
   }
 
-  var d: Decl* = res_decl_at(fi, t->start);
-  if (rf_is_method_of(j, text)) {
-    return d != 0 && d->kind == K_FN && str_equal(d->owner, j->name);
+  var decl: Decl* = res_decl_at(file, token->start);
+  if (is_owned_method_name(job, text)) {
+    return decl != 0 && decl->kind == K_FN && str_equal(decl->owner, job->name);
   }
 
-  return d != 0 && d->name_start == j->start &&
-         str_equal(d->file->path, j->path);
+  return decl != 0 && decl->name_start == job->name_start &&
+         str_equal(decl->file->path, job->path);
 }
 
-fn rf_wanted(j: RfJob*, text: string) -> bool {
-  return str_equal(text, j->name) ||
-         (str_length(j->mname) > 0 && str_equal(text, j->mname)) ||
-         rf_is_method_of(j, text);
+fn could_be_reference(job: ReferenceJob*, text: string) -> bool {
+  return str_equal(text, job->name) ||
+         (str_length(job->member_name) > 0 && str_equal(text, job->member_name)) ||
+         is_owned_method_name(job, text);
 }
 
-fn rf_punct(fi: FileIndex*, i: int64, a: int32, b: int32) -> bool {
-  var tk: TokenList* = fi->toks;
-  if (i < 0 || i >= tk->code_count) {
+fn is_punctuation_at(
+  file: FileIndex*,
+  code_index: int64,
+  first_byte: int32,
+  second_byte: int32
+) -> bool {
+  var tokens: TokenList* = file->toks;
+  if (code_index < 0 || code_index >= tokens->code_count) {
     return false;
   }
 
-  var t: Token* = &tk->items[tk->code[i]];
-  var c: int32 = str_char_at(fi->text, t->start);
-  return t->kind == TOKEN_PUNCTUATION && t->len == 1 && (c == a || c == b);
+  var token: Token* = &tokens->items[tokens->code[code_index]];
+  var byte: int32 = str_char_at(file->text, token->start);
+  return token->kind == TOKEN_PUNCTUATION && token->len == 1 &&
+         (byte == first_byte || byte == second_byte);
 }
 
-fn rf_loose_key(j: RfJob*, fi: FileIndex*, i: int64, t: Token*) -> bool {
-  return j->rename && j->is_field && rf_punct(fi, i + 1, 58, 58) &&
-         rf_punct(fi, i - 1, 123, 44) && res_decl_at(fi, t->start) == 0;
+fn is_unresolved_label(
+  job: ReferenceJob*,
+  file: FileIndex*,
+  code_index: int64,
+  token: Token*
+) -> bool {
+  return job->is_rename && job->is_field && is_punctuation_at(file, code_index + 1, 58, 58) &&
+         is_punctuation_at(file, code_index - 1, 123, 44) && res_decl_at(file, token->start) == 0;
 }
 
-fn rf_new_text(j: RfJob*, nt: Buf*, text: string) {
-  if (str_length(j->mname) > 0 && str_equal(text, j->name)) {
-    buf_str(nt, str_substring(j->name, 0, rf_mstart(j->name, j->mname, j->is_ptr)));
-    buf_str(nt, j->newname);
-    if (j->is_ptr) {
-      buf_str(nt, "__ptr");
+fn write_new_text(job: ReferenceJob*, out: Buf*, text: string) {
+  if (str_length(job->member_name) > 0 && str_equal(text, job->name)) {
+    var prefix_length: int64 = member_name_start(
+      job->name,
+      job->member_name,
+      job->is_pointer_form
+    );
+    buf_str(out, str_substring(job->name, 0, prefix_length));
+    buf_str(out, job->new_name);
+    if (job->is_pointer_form) {
+      buf_str(out, "__ptr");
     }
 
     return;
   }
 
-  buf_str(nt, j->newname);
+  buf_str(out, job->new_name);
 }
 
-fn rf_emit(j: RfJob*, w: JW*, fi: FileIndex*, t: Token*, text: string) {
-  var b: int64 = t->start + t->len;
-  if (rf_is_method_of(j, text)) {
-    b = t->start + str_length(j->name);
+fn write_reference(job: ReferenceJob*, writer: JW*, file: FileIndex*, token: Token*, text: string) {
+  var end: int64 = token->start + token->len;
+  if (is_owned_method_name(job, text)) {
+    end = token->start + str_length(job->name);
   }
 
-  if (!j->rename) {
-    ft_location(w, fi, t->start, b);
+  if (!job->is_rename) {
+    ft_location(writer, file, token->start, end);
     return;
   }
 
-  var nt: Buf* = buf_new(64);
-  defer buf_free(nt);
-  rf_new_text(j, nt, text);
-  jw_obj(w);
-  jw_key(w, "range");
-  ft_range(w, fi, t->start, b);
-  jw_kstr(w, "newText", buf_view(nt));
-  jw_end_obj(w);
+  var new_text: Buf* = buf_new(64);
+  defer buf_free(new_text);
+  write_new_text(job, new_text, text);
+  jw_obj(writer);
+  jw_key(writer, "range");
+  ft_range(writer, file, token->start, end);
+  jw_kstr(writer, "newText", buf_view(new_text));
+  jw_end_obj(writer);
 }
 
-fn rf_open(j: RfJob*, w: JW*, fi: FileIndex*) -> bool {
-  if (!rf_editable(fi->path)) {
-    j->bad = true;
+fn open_file_edits(job: ReferenceJob*, writer: JW*, file: FileIndex*) -> bool {
+  if (!is_editable(file->path)) {
+    job->failed = true;
     return false;
   }
 
-  var uri: string = path_to_uri(fi->path);
-  jw_key(w, uri);
-  jw_arr(w);
+  var uri: string = path_to_uri(file->path);
+  jw_key(writer, uri);
+  jw_arr(writer);
   str_free(uri);
   return true;
 }
 
-fn rf_file(j: RfJob*, w: JW*, path: string) {
-  var fi: FileIndex* = idx_get(path);
-  var needle: string = j->name;
-  if (str_length(j->mname) > 0) {
-    needle = j->mname;
+fn write_file_references(job: ReferenceJob*, writer: JW*, path: string) {
+  var file: FileIndex* = idx_get(path);
+  var needle: string = job->name;
+  if (str_length(job->member_name) > 0) {
+    needle = job->member_name;
   }
 
-  if (fi == 0 || str_search(fi->text, needle) < 0) {
+  if (file == 0 || str_search(file->text, needle) < 0) {
     return;
   }
 
-  var tk: TokenList* = fi->toks;
-  var open: bool = false;
-  var loose: bool = false;
-  var i: int64 = 0;
-  while (i < tk->code_count && !j->bad) {
-    var t: Token* = &tk->items[tk->code[i]];
-    i = i + 1;
-    if (t->kind != TOKEN_IDENTIFIER) {
+  var tokens: TokenList* = file->toks;
+  var is_open: bool = false;
+  var has_unresolved_label: bool = false;
+  var code_index: int64 = 0;
+  while (code_index < tokens->code_count && !job->failed) {
+    var token: Token* = &tokens->items[tokens->code[code_index]];
+    code_index = code_index + 1;
+    if (token->kind != TOKEN_IDENTIFIER) {
       continue;
     }
 
-    var text: string = token_text(fi->text, t);
-    if (!rf_wanted(j, text)) {
+    var text: string = token_text(file->text, token);
+    if (!could_be_reference(job, text)) {
       continue;
     }
 
-    if (!rf_hit(j, fi, t, text)) {
-      loose = loose || rf_loose_key(j, fi, i - 1, t);
+    if (!is_reference(job, file, token, text)) {
+      has_unresolved_label = has_unresolved_label ||
+          is_unresolved_label(job, file, code_index - 1, token);
       continue;
     }
 
-    if (j->rename && !open) {
-      open = rf_open(j, w, fi);
-      if (!open) {
+    if (job->is_rename && !is_open) {
+      is_open = open_file_edits(job, writer, file);
+      if (!is_open) {
         break;
       }
     }
 
-    rf_emit(j, w, fi, t, text);
+    write_reference(job, writer, file, token, text);
   }
 
-  if (open) {
-    jw_end_arr(w);
+  if (is_open) {
+    jw_end_arr(writer);
   }
 
-  j->bad = j->bad || (open && loose);
+  job->failed = job->failed || (is_open && has_unresolved_label);
 }
 
-fn rf_run(j: RfJob*, w: JW*, files: Vec*) {
-  var i: int64 = 0;
-  while (i < files->len && !j->bad) {
-    rf_file(j, w, rf_file_at(files, i));
-    i = i + 1;
+fn write_all_references(job: ReferenceJob*, writer: JW*, files: Vec*) {
+  var index: int64 = 0;
+  while (index < files->len && !job->failed) {
+    write_file_references(job, writer, path_at(files, index));
+    index = index + 1;
   }
 
-  i = 0;
-  while (i < files->len) {
-    free(vec_get(files, i));
-    i = i + 1;
+  index = 0;
+  while (index < files->len) {
+    free(vec_get(files, index));
+    index = index + 1;
   }
 
   vec_free(files);
 }
 
 export fn feat_references(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return rf_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
-  var w: JW = jw_new(out);
-  jw_arr(&w);
-  if (d != 0 && str_length(d->name) > 0) {
-    var j: RfJob* = rf_job_new(d);
-    var ctx: JNode* = j_get(params, "context");
-    j->decl_too = j_get(ctx, "includeDeclaration") == 0 ||
-                  j_bool(ctx, "includeDeclaration");
+  var decl: Decl* = res_decl_at(file, ft_offset(file, params));
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
+  if (decl != 0 && str_length(decl->name) > 0) {
+    var job: ReferenceJob* = reference_job_new(decl);
+    var context: JNode* = j_get(params, "context");
+    job->include_decl = j_get(context, "includeDeclaration") == 0 ||
+        j_bool(context, "includeDeclaration");
 
-    rf_run(j, &w, rf_files(j, fi));
-    rf_job_free(j);
+    write_all_references(job, &writer, paths_to_search(job, file));
+    reference_job_free(job);
   }
 
-  jw_end_arr(&w);
+  jw_end_arr(&writer);
   return true;
 }
 
 export fn feat_prepare_rename(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return rf_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var off: int64 = ft_offset(fi, params);
-  var ti: int64 = res_tok_at(fi, off);
-  var d: Decl* = 0;
-  if (ti >= 0) {
-    d = res_decl_at(fi, off);
+  var offset: int64 = ft_offset(file, params);
+  var token_index: int64 = res_tok_at(file, offset);
+  var decl: Decl* = 0;
+  if (token_index >= 0) {
+    decl = res_decl_at(file, offset);
   }
 
-  if (ti < 0 || !rf_renamable(d)) {
-    return rf_null(out);
+  if (token_index < 0 || !is_renamable(decl)) {
+    return write_null(out);
   }
 
-  var t: Token* = &fi->toks->items[ti];
-  var text: string = token_text(fi->text, t);
-  if (!rf_cursor_ok(d, text)) {
-    return rf_null(out);
+  var token: Token* = &file->toks->items[token_index];
+  var text: string = token_text(file->text, token);
+  if (!cursor_is_on_name(decl, text)) {
+    return write_null(out);
   }
 
-  var a: int64 = t->start;
-  var b: int64 = a + t->len;
-  if (str_length(d->mname) > 0 && str_equal(text, d->name)) {
-    a = a + rf_mstart(d->name, d->mname, d->is_ptr_method);
-    b = a + str_length(d->mname);
+  var start: int64 = token->start;
+  var end: int64 = start + token->len;
+  if (str_length(decl->mname) > 0 && str_equal(text, decl->name)) {
+    start = start + member_name_start(decl->name, decl->mname, decl->is_ptr_method);
+    end = start + str_length(decl->mname);
   }
 
-  var w: JW = jw_new(out);
-  ft_range(&w, fi, a, b);
+  var writer: JW = jw_new(out);
+  ft_range(&writer, file, start, end);
   return true;
 }
 
 export fn feat_rename(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return rf_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var off: int64 = ft_offset(fi, params);
+  var offset: int64 = ft_offset(file, params);
   var new_name: string = j_str(params, "newName");
-  var ti: int64 = res_tok_at(fi, off);
-  var d: Decl* = 0;
-  if (ti >= 0) {
-    d = res_decl_at(fi, off);
+  var token_index: int64 = res_tok_at(file, offset);
+  var decl: Decl* = 0;
+  if (token_index >= 0) {
+    decl = res_decl_at(file, offset);
   }
 
-  if (ti < 0 || !rf_renamable(d) || !rf_new_ok(d, new_name) ||
-      !rf_cursor_ok(d, token_text(fi->text, &fi->toks->items[ti]))) {
-    return rf_null(out);
+  if (token_index < 0 || !is_renamable(decl) || !can_rename_to(decl, new_name) ||
+      !cursor_is_on_name(decl, token_text(file->text, &file->toks->items[token_index]))) {
+    return write_null(out);
   }
 
-  var j: RfJob* = rf_job_new(d);
-  j->rename = true;
-  j->decl_too = true;
-  j->newname = new_name;
+  var job: ReferenceJob* = reference_job_new(decl);
+  job->is_rename = true;
+  job->include_decl = true;
+  job->new_name = new_name;
 
   var tmp: Buf* = buf_new(1024);
   defer buf_free(tmp);
-  var w: JW = jw_new(tmp);
-  jw_obj(&w);
-  jw_key(&w, "changes");
-  jw_obj(&w);
-  rf_run(j, &w, rf_files(j, fi));
-  jw_end_obj(&w);
-  jw_end_obj(&w);
+  var writer: JW = jw_new(tmp);
+  jw_obj(&writer);
+  jw_key(&writer, "changes");
+  jw_obj(&writer);
+  write_all_references(job, &writer, paths_to_search(job, file));
+  jw_end_obj(&writer);
+  jw_end_obj(&writer);
 
-  var ok: bool = !j->bad;
-  rf_job_free(j);
+  var ok: bool = !job->failed;
+  reference_job_free(job);
   if (!ok) {
-    return rf_null(out);
+    return write_null(out);
   }
 
   buf_str(out, buf_view(tmp));

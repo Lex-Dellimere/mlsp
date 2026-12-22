@@ -8,7 +8,7 @@ import "mlsp/feature/complete";
 import "mlsp/feature/hints";
 import "mlsp/feature/format";
 
-fn doc_request(name: string, params: JNode*, out: Buf*) -> bool {
+fn document_request(name: string, params: JNode*, out: Buf*) -> bool {
   if (str_equal(name, "documentSymbol")) {
     return feat_document_symbol(params, out);
   }
@@ -68,47 +68,47 @@ fn doc_request(name: string, params: JNode*, out: Buf*) -> bool {
   return false;
 }
 
-fn trigger_list(w: JW*, key: string, a: string, b: string) {
-  jw_key(w, key);
-  jw_obj(w);
-  jw_key(w, "triggerCharacters");
-  jw_arr(w);
-  jw_str(w, a);
-  jw_str(w, b);
-  jw_end_arr(w);
-  jw_end_obj(w);
+fn trigger_list(writer: JW*, key: string, first: string, second: string) {
+  jw_key(writer, key);
+  jw_obj(writer);
+  jw_key(writer, "triggerCharacters");
+  jw_arr(writer);
+  jw_str(writer, first);
+  jw_str(writer, second);
+  jw_end_arr(writer);
+  jw_end_obj(writer);
 }
 
 // written inside the capabilities object of the initialize answer
-export fn feature_capabilities(w: JW*) {
-  jw_kbool(w, "documentSymbolProvider", true);
-  jw_kbool(w, "workspaceSymbolProvider", true);
-  jw_kbool(w, "foldingRangeProvider", true);
-  jw_kbool(w, "definitionProvider", true);
-  jw_kbool(w, "hoverProvider", true);
-  jw_kbool(w, "documentHighlightProvider", true);
-  jw_kbool(w, "referencesProvider", true);
+export fn feature_capabilities(writer: JW*) {
+  jw_kbool(writer, "documentSymbolProvider", true);
+  jw_kbool(writer, "workspaceSymbolProvider", true);
+  jw_kbool(writer, "foldingRangeProvider", true);
+  jw_kbool(writer, "definitionProvider", true);
+  jw_kbool(writer, "hoverProvider", true);
+  jw_kbool(writer, "documentHighlightProvider", true);
+  jw_kbool(writer, "referencesProvider", true);
 
-  jw_key(w, "renameProvider");
-  jw_obj(w);
-  jw_kbool(w, "prepareProvider", true);
-  jw_end_obj(w);
+  jw_key(writer, "renameProvider");
+  jw_obj(writer);
+  jw_kbool(writer, "prepareProvider", true);
+  jw_end_obj(writer);
 
-  trigger_list(w, "completionProvider", ".", ">");
-  trigger_list(w, "signatureHelpProvider", "(", ",");
+  trigger_list(writer, "completionProvider", ".", ">");
+  trigger_list(writer, "signatureHelpProvider", "(", ",");
 
-  jw_kbool(w, "inlayHintProvider", true);
-  jw_kbool(w, "codeActionProvider", true);
-  jw_kbool(w, "documentFormattingProvider", true);
-  jw_kbool(w, "documentRangeFormattingProvider", true);
+  jw_kbool(writer, "inlayHintProvider", true);
+  jw_kbool(writer, "codeActionProvider", true);
+  jw_kbool(writer, "documentFormattingProvider", true);
+  jw_kbool(writer, "documentRangeFormattingProvider", true);
 }
 
-export fn feature_request(meth: string, params: JNode*, out: Buf*) -> bool {
-  if (str_has_prefix(meth, "textDocument/")) {
-    return doc_request(str_substring_from(meth, 13), params, out);
+export fn feature_request(method_name: string, params: JNode*, out: Buf*) -> bool {
+  if (str_has_prefix(method_name, "textDocument/")) {
+    return document_request(str_substring_from(method_name, 13), params, out);
   }
 
-  if (str_equal(meth, "workspace/symbol")) {
+  if (str_equal(method_name, "workspace/symbol")) {
     return feat_workspace_symbol(params, out);
   }
 

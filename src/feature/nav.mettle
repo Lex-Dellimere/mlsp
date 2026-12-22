@@ -8,271 +8,271 @@ import "mlsp/index/store";
 import "mlsp/index/resolve";
 import "mlsp/feature/common";
 
-struct NvSpan {
-  a: int64;
-  b: int64;
+struct NameSpan {
+  start: int64;
+  end: int64;
 }
 
-fn nv_null(out: Buf*) -> bool {
+fn write_null(out: Buf*) -> bool {
   buf_str(out, "null");
   return true;
 }
 
-fn nv_zero(w: JW*, key: string) {
-  jw_key(w, key);
-  jw_obj(w);
-  jw_kint(w, "line", 0);
-  jw_kint(w, "character", 0);
-  jw_end_obj(w);
+fn write_zero_position(writer: JW*, key: string) {
+  jw_key(writer, key);
+  jw_obj(writer);
+  jw_kint(writer, "line", 0);
+  jw_kint(writer, "character", 0);
+  jw_end_obj(writer);
 }
 
-fn nv_file_start(w: JW*, path: string) {
+fn write_file_start(writer: JW*, path: string) {
   var uri: string = path_to_uri(path);
-  jw_obj(w);
-  jw_kstr(w, "uri", uri);
-  jw_key(w, "range");
-  jw_obj(w);
-  nv_zero(w, "start");
-  nv_zero(w, "end");
-  jw_end_obj(w);
-  jw_end_obj(w);
+  jw_obj(writer);
+  jw_kstr(writer, "uri", uri);
+  jw_key(writer, "range");
+  jw_obj(writer);
+  write_zero_position(writer, "start");
+  write_zero_position(writer, "end");
+  jw_end_obj(writer);
+  jw_end_obj(writer);
   str_free(uri);
 }
 
-fn nv_name_span(d: Decl*) -> NvSpan {
-  var r: NvSpan;
-  r.a = d->name_start;
-  r.b = d->name_end;
-  if (r.a < 0 || r.b <= r.a) {
-    r.a = d->start;
-    r.b = d->end;
+fn decl_name_span(decl: Decl*) -> NameSpan {
+  var span: NameSpan;
+  span.start = decl->name_start;
+  span.end = decl->name_end;
+  if (span.start < 0 || span.end <= span.start) {
+    span.start = decl->start;
+    span.end = decl->end;
   }
 
-  return r;
+  return span;
 }
 
 export fn feat_definition(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return nv_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var off: int64 = ft_offset(fi, params);
-  var im: Import* = res_import_at(fi, off);
-  if (im != 0) {
-    var path: string = idx_resolve_import(fi, im);
+  var offset: int64 = ft_offset(file, params);
+  var import_info: Import* = res_import_at(file, offset);
+  if (import_info != 0) {
+    var path: string = idx_resolve_import(file, import_info);
     if (str_length(path) == 0) {
-      return nv_null(out);
+      return write_null(out);
     }
 
-    var w: JW = jw_new(out);
-    nv_file_start(&w, path);
+    var file_writer: JW = jw_new(out);
+    write_file_start(&file_writer, path);
     return true;
   }
 
-  var d: Decl* = res_decl_at(fi, off);
-  if (d == 0) {
-    return nv_null(out);
+  var decl: Decl* = res_decl_at(file, offset);
+  if (decl == 0) {
+    return write_null(out);
   }
 
-  var r: NvSpan = nv_name_span(d);
-  if (r.a < 0 || r.b < r.a) {
-    return nv_null(out);
+  var span: NameSpan = decl_name_span(decl);
+  if (span.start < 0 || span.end < span.start) {
+    return write_null(out);
   }
 
-  var w2: JW = jw_new(out);
-  ft_location(&w2, d->file, r.a, r.b);
+  var writer: JW = jw_new(out);
+  ft_location(&writer, decl->file, span.start, span.end);
   return true;
 }
 
-fn nv_squash(b: Buf*, s: string) {
+fn write_single_spaced(out: Buf*, text: string) {
   var gap: bool = false;
   var started: bool = false;
-  var i: int64 = 0;
+  var index: int64 = 0;
 
-  while (i < str_length(s)) {
-    var c: int32 = str_char_at(s, i);
-    if (char_is_space(c)) {
+  while (index < str_length(text)) {
+    var byte: int32 = str_char_at(text, index);
+    if (char_is_space(byte)) {
       gap = started;
     } else {
       if (gap) {
-        buf_byte(b, 32);
+        buf_byte(out, 32);
       }
 
       gap = false;
       started = true;
-      buf_byte(b, c);
+      buf_byte(out, byte);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 }
 
-fn nv_doc_line(b: Buf*, line: string) {
-  var i: int64 = 0;
-  var e: int64 = str_length(line);
-  while (i < e && (str_char_at(line, i) == 32 || str_char_at(line, i) == 9)) {
-    i = i + 1;
+fn write_doc_line(out: Buf*, line: string) {
+  var start: int64 = 0;
+  var end: int64 = str_length(line);
+  while (start < end && (str_char_at(line, start) == 32 || str_char_at(line, start) == 9)) {
+    start = start + 1;
   }
 
-  if (i + 1 < e && str_char_at(line, i) == 47 && str_char_at(line, i + 1) == 47) {
-    i = i + 2;
-    if (i < e && str_char_at(line, i) == 32) {
-      i = i + 1;
+  if (start + 1 < end && str_char_at(line, start) == 47 && str_char_at(line, start + 1) == 47) {
+    start = start + 2;
+    if (start < end && str_char_at(line, start) == 32) {
+      start = start + 1;
     }
   }
 
-  if (e > i && str_char_at(line, e - 1) == 13) {
-    e = e - 1;
+  if (end > start && str_char_at(line, end - 1) == 13) {
+    end = end - 1;
   }
 
-  buf_str(b, str_substring(line, i, e));
+  buf_str(out, str_substring(line, start, end));
 }
 
-fn nv_doc(b: Buf*, d: Decl*) {
-  var text: string = str_substring(d->file->text, d->doc_start, d->doc_end);
-  var i: int64 = 0;
+fn write_doc(out: Buf*, decl: Decl*) {
+  var text: string = str_substring(decl->file->text, decl->doc_start, decl->doc_end);
+  var start: int64 = 0;
 
-  while (i < str_length(text)) {
-    var e: int64 = str_search_from(text, "\n", i);
-    if (e < 0) {
-      e = str_length(text);
+  while (start < str_length(text)) {
+    var end: int64 = str_search_from(text, "\n", start);
+    if (end < 0) {
+      end = str_length(text);
     }
 
-    if (i > 0) {
-      buf_byte(b, 10);
+    if (start > 0) {
+      buf_byte(out, 10);
     }
 
-    nv_doc_line(b, str_substring(text, i, e));
-    i = e + 1;
+    write_doc_line(out, str_substring(text, start, end));
+    start = end + 1;
   }
 }
 
-fn nv_base_name(path: string) -> string {
-  var k: int64 = str_search_last_byte(path, 47);
-  var k2: int64 = str_search_last_byte(path, 92);
-  if (k2 > k) {
-    k = k2;
+fn base_name_of(path: string) -> string {
+  var separator: int64 = str_search_last_byte(path, 47);
+  var backslash: int64 = str_search_last_byte(path, 92);
+  if (backslash > separator) {
+    separator = backslash;
   }
 
-  return str_substring_from(path, k + 1);
+  return str_substring_from(path, separator + 1);
 }
 
-fn nv_infers_type(d: Decl*) -> bool {
-  var kind_ok: bool = d->kind == K_LOCAL || d->kind == K_PARAM ||
-                      d->kind == K_CONST || d->kind == K_VAR;
-  return kind_ok && str_length(d->type_text) == 0 && d->init_t0 >= 0 &&
-         d->init_t1 > d->init_t0;
+fn has_inferred_type(decl: Decl*) -> bool {
+  var can_infer: bool = decl->kind == K_LOCAL || decl->kind == K_PARAM ||
+      decl->kind == K_CONST || decl->kind == K_VAR;
+  return can_infer && str_length(decl->type_text) == 0 && decl->init_t0 >= 0 &&
+         decl->init_t1 > decl->init_t0;
 }
 
-fn nv_has_parent_prefix(d: Decl*) -> bool {
-  return d->parent != 0 && (d->kind == K_FIELD || d->kind == K_METHOD ||
-                            d->kind == K_VARIANT);
+fn shows_parent_name(decl: Decl*) -> bool {
+  return decl->parent != 0 && (decl->kind == K_FIELD || decl->kind == K_METHOD ||
+      decl->kind == K_VARIANT);
 }
 
-fn nv_signature(b: Buf*, d: Decl*) {
-  if (nv_has_parent_prefix(d)) {
-    buf_str(b, d->parent->name);
-    buf_byte(b, 46);
+fn write_signature(out: Buf*, decl: Decl*) {
+  if (shows_parent_name(decl)) {
+    buf_str(out, decl->parent->name);
+    buf_byte(out, 46);
   }
 
-  nv_squash(b, d->sig);
-  if (!nv_infers_type(d)) {
+  write_single_spaced(out, decl->sig);
+  if (!has_inferred_type(decl)) {
     return;
   }
 
-  var ty: Buf* = buf_new(64);
-  defer buf_free(ty);
-  res_type_of(d->file, d->init_t0, d->init_t1, d->name_end, ty);
-  if (ty->len > 0) {
-    buf_str(b, ": ");
-    nv_squash(b, buf_view(ty));
+  var type_text: Buf* = buf_new(64);
+  defer buf_free(type_text);
+  res_type_of(decl->file, decl->init_t0, decl->init_t1, decl->name_end, type_text);
+  if (type_text->len > 0) {
+    buf_str(out, ": ");
+    write_single_spaced(out, buf_view(type_text));
   }
 }
 
-fn nv_value(b: Buf*, fi: FileIndex*, d: Decl*) {
-  buf_str(b, "```mettle\n");
-  nv_signature(b, d);
-  buf_str(b, "\n```");
-  if (d->doc_start >= 0 && d->doc_start < d->doc_end) {
-    buf_str(b, "\n\n");
-    nv_doc(b, d);
+fn write_hover_text(out: Buf*, file: FileIndex*, decl: Decl*) {
+  buf_str(out, "```mettle\n");
+  write_signature(out, decl);
+  buf_str(out, "\n```");
+  if (decl->doc_start >= 0 && decl->doc_start < decl->doc_end) {
+    buf_str(out, "\n\n");
+    write_doc(out, decl);
   }
 
-  if (!str_equal(d->file->path, fi->path)) {
-    buf_str(b, "\n\n*");
-    buf_str(b, nv_base_name(d->file->path));
-    buf_byte(b, 42);
+  if (!str_equal(decl->file->path, file->path)) {
+    buf_str(out, "\n\n*");
+    buf_str(out, base_name_of(decl->file->path));
+    buf_byte(out, 42);
   }
 }
 
 export fn feat_hover(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return nv_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var off: int64 = ft_offset(fi, params);
-  var ti: int64 = res_tok_at(fi, off);
-  var d: Decl* = 0;
-  if (ti >= 0) {
-    d = res_decl_at(fi, off);
+  var offset: int64 = ft_offset(file, params);
+  var token_index: int64 = res_tok_at(file, offset);
+  var decl: Decl* = 0;
+  if (token_index >= 0) {
+    decl = res_decl_at(file, offset);
   }
 
-  if (d == 0) {
-    return nv_null(out);
+  if (decl == 0) {
+    return write_null(out);
   }
 
-  var tok: Token* = &fi->toks->items[ti];
-  var v: Buf* = buf_new(256);
-  defer buf_free(v);
-  nv_value(v, fi, d);
+  var token: Token* = &file->toks->items[token_index];
+  var hover_text: Buf* = buf_new(256);
+  defer buf_free(hover_text);
+  write_hover_text(hover_text, file, decl);
 
-  var w: JW = jw_new(out);
-  jw_obj(&w);
-  jw_key(&w, "contents");
-  jw_obj(&w);
-  jw_kstr(&w, "kind", "markdown");
-  jw_kstr(&w, "value", buf_view(v));
-  jw_end_obj(&w);
+  var writer: JW = jw_new(out);
+  jw_obj(&writer);
+  jw_key(&writer, "contents");
+  jw_obj(&writer);
+  jw_kstr(&writer, "kind", "markdown");
+  jw_kstr(&writer, "value", buf_view(hover_text));
+  jw_end_obj(&writer);
 
-  jw_key(&w, "range");
-  ft_range(&w, fi, tok->start, tok->start + tok->len);
-  jw_end_obj(&w);
+  jw_key(&writer, "range");
+  ft_range(&writer, file, token->start, token->start + token->len);
+  jw_end_obj(&writer);
   return true;
 }
 
-fn nv_named(d: Decl*, text: string) -> bool {
-  return str_equal(text, d->name) ||
-         (str_length(d->mname) > 0 && str_equal(text, d->mname));
+fn decl_is_named(decl: Decl*, text: string) -> bool {
+  return str_equal(text, decl->name) ||
+         (str_length(decl->mname) > 0 && str_equal(text, decl->mname));
 }
 
 export fn feat_document_highlight(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
-    return nv_null(out);
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
+    return write_null(out);
   }
 
-  var d: Decl* = res_decl_at(fi, ft_offset(fi, params));
-  var w: JW = jw_new(out);
-  jw_arr(&w);
-  var tk: TokenList* = fi->toks;
-  var i: int64 = 0;
+  var decl: Decl* = res_decl_at(file, ft_offset(file, params));
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
+  var tokens: TokenList* = file->toks;
+  var code_index: int64 = 0;
 
-  while (d != 0 && str_length(d->name) > 0 && i < tk->code_count) {
-    var t: Token* = &tk->items[tk->code[i]];
-    if (t->kind == TOKEN_IDENTIFIER && nv_named(d, token_text(fi->text, t)) &&
-        res_same(d, res_decl_at(fi, t->start))) {
-      jw_obj(&w);
-      jw_key(&w, "range");
-      ft_range(&w, fi, t->start, t->start + t->len);
-      jw_kint(&w, "kind", 1);
-      jw_end_obj(&w);
+  while (decl != 0 && str_length(decl->name) > 0 && code_index < tokens->code_count) {
+    var token: Token* = &tokens->items[tokens->code[code_index]];
+    if (token->kind == TOKEN_IDENTIFIER && decl_is_named(decl, token_text(file->text, token)) &&
+        res_same(decl, res_decl_at(file, token->start))) {
+      jw_obj(&writer);
+      jw_key(&writer, "range");
+      ft_range(&writer, file, token->start, token->start + token->len);
+      jw_kint(&writer, "kind", 1);
+      jw_end_obj(&writer);
     }
 
-    i = i + 1;
+    code_index = code_index + 1;
   }
 
-  jw_end_arr(&w);
+  jw_end_arr(&writer);
   return true;
 }

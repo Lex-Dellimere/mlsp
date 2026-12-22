@@ -5,102 +5,108 @@ import "mlsp/json/json";
 import "mlsp/lsp/docs";
 import "mfmt/fmt/format";
 
-fn ff_doc(params: JNode*) -> Doc* {
+fn formatting_doc(params: JNode*) -> Doc* {
   return doc_get(j_str(j_get(params, "textDocument"), "uri"));
 }
 
-fn ff_offset(d: Doc*, pos: JNode*) -> int64 {
-  return pos_to_off(&d->lines, doc_text(d), j_int(pos, "line", 0),
-                    j_int(pos, "character", 0));
+fn formatting_offset(doc: Doc*, pos: JNode*) -> int64 {
+  return pos_to_off(
+    &doc->lines,
+    doc_text(doc),
+    j_int(pos, "line", 0),
+    j_int(pos, "character", 0)
+  );
 }
 
-fn ff_pos(w: JW*, d: Doc*, key: string, off: int64) {
-  var p: Pos = off_to_pos(&d->lines, doc_text(d), off);
-  jw_key(w, key);
-  jw_obj(w);
-  jw_kint(w, "line", p.line);
-  jw_kint(w, "character", p.ch);
-  jw_end_obj(w);
+fn formatting_write_position(writer: JW*, doc: Doc*, key: string, offset: int64) {
+  var position: Pos = off_to_pos(&doc->lines, doc_text(doc), offset);
+  jw_key(writer, key);
+  jw_obj(writer);
+  jw_kint(writer, "line", position.line);
+  jw_kint(writer, "character", position.ch);
+  jw_end_obj(writer);
 }
 
-fn ff_edit(out: Buf*, d: Doc*, a: int64, b: int64, text: string) {
-  var w: JW = jw_new(out);
-  jw_arr(&w);
-  jw_obj(&w);
-  jw_key(&w, "range");
-  jw_obj(&w);
-  ff_pos(&w, d, "start", a);
-  ff_pos(&w, d, "end", b);
-  jw_end_obj(&w);
-  jw_kstr(&w, "newText", text);
-  jw_end_obj(&w);
-  jw_end_arr(&w);
+fn formatting_write_edit(out: Buf*, doc: Doc*, start: int64, end: int64, text: string) {
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
+  jw_obj(&writer);
+  jw_key(&writer, "range");
+  jw_obj(&writer);
+  formatting_write_position(&writer, doc, "start", start);
+  formatting_write_position(&writer, doc, "end", end);
+  jw_end_obj(&writer);
+  jw_kstr(&writer, "newText", text);
+  jw_end_obj(&writer);
+  jw_end_arr(&writer);
 }
 
-fn ff_line_end(s: string, i: int64) -> int64 {
-  var k: int64 = str_search_byte(str_substring_from(s, i), 10);
-  if (k < 0) {
-    return str_length(s);
+fn formatting_line_end(text: string, start: int64) -> int64 {
+  var newline: int64 = str_search_byte(str_substring_from(text, start), 10);
+  if (newline < 0) {
+    return str_length(text);
   }
 
-  return i + k + 1;
+  return start + newline + 1;
 }
 
-fn ff_line_start(s: string, e: int64, floor: int64) -> int64 {
-  var k: int64 = e - 1;
-  if (str_char_at(s, k) == 10) {
-    k = k - 1;
+fn formatting_line_start(text: string, end: int64, floor: int64) -> int64 {
+  var index: int64 = end - 1;
+  if (str_char_at(text, index) == 10) {
+    index = index - 1;
   }
 
-  while (k >= floor && str_char_at(s, k) != 10) {
-    k = k - 1;
+  while (index >= floor && str_char_at(text, index) != 10) {
+    index = index - 1;
   }
 
-  return k + 1;
+  return index + 1;
 }
 
-// bytes of whole lines that both texts share at the start
-fn ff_head(a: string, b: string) -> int64 {
-  var p: int64 = 0;
-  while (p < str_length(a) && p < str_length(b)) {
-    var ea: int64 = ff_line_end(a, p);
-    var eb: int64 = ff_line_end(b, p);
-    if (!str_equal(str_substring(a, p, ea), str_substring(b, p, eb))) {
+// counts the bytes of whole lines only
+fn formatting_shared_head(before: string, after: string) -> int64 {
+  var shared: int64 = 0;
+  while (shared < str_length(before) && shared < str_length(after)) {
+    var before_end: int64 = formatting_line_end(before, shared);
+    var after_end: int64 = formatting_line_end(after, shared);
+    if (!str_equal(str_substring(before, shared, before_end),
+                   str_substring(after, shared, after_end))) {
       break;
     }
 
-    p = ea;
+    shared = before_end;
   }
 
-  return p;
+  return shared;
 }
 
-// bytes of whole lines that both texts share at the end, after floor
-fn ff_tail(a: string, b: string, floor: int64) -> int64 {
-  var ea: int64 = str_length(a);
-  var eb: int64 = str_length(b);
-  while (ea > floor && eb > floor) {
-    var sa: int64 = ff_line_start(a, ea, floor);
-    var sb: int64 = ff_line_start(b, eb, floor);
-    if (!str_equal(str_substring(a, sa, ea), str_substring(b, sb, eb))) {
+// counts the bytes of whole lines after floor only
+fn formatting_shared_tail(before: string, after: string, floor: int64) -> int64 {
+  var before_end: int64 = str_length(before);
+  var after_end: int64 = str_length(after);
+  while (before_end > floor && after_end > floor) {
+    var before_start: int64 = formatting_line_start(before, before_end, floor);
+    var after_start: int64 = formatting_line_start(after, after_end, floor);
+    if (!str_equal(str_substring(before, before_start, before_end),
+                   str_substring(after, after_start, after_end))) {
       break;
     }
 
-    ea = sa;
-    eb = sb;
+    before_end = before_start;
+    after_end = after_start;
   }
 
-  return str_length(a) - ea;
+  return str_length(before) - before_end;
 }
 
 export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
-  var d: Doc* = ff_doc(params);
-  if (d == 0) {
+  var doc: Doc* = formatting_doc(params);
+  if (doc == 0) {
     buf_str(out, "null");
     return true;
   }
 
-  var old: string = doc_text(d);
+  var old: string = doc_text(doc);
   var fresh: Buf* = buf_new(str_length(old) + 64);
   defer buf_free(fresh);
   if (fmt_text(old, fresh) != FMT_OK) {
@@ -108,45 +114,50 @@ export fn feat_formatting(params: JNode*, out: Buf*) -> bool {
     return true;
   }
 
-  var now: string = buf_view(fresh);
-  if (str_equal(old, now)) {
+  var formatted: string = buf_view(fresh);
+  if (str_equal(old, formatted)) {
     buf_str(out, "[]");
     return true;
   }
 
-  var head: int64 = ff_head(old, now);
-  var tail: int64 = ff_tail(old, now, head);
-  ff_edit(out, d, head, str_length(old) - tail,
-          str_substring(now, head, str_length(now) - tail));
+  var head: int64 = formatting_shared_head(old, formatted);
+  var tail: int64 = formatting_shared_tail(old, formatted, head);
+  formatting_write_edit(
+    out,
+    doc,
+    head,
+    str_length(old) - tail,
+    str_substring(formatted, head, str_length(formatted) - tail)
+  );
   return true;
 }
 
 export fn feat_range_formatting(params: JNode*, out: Buf*) -> bool {
-  var d: Doc* = ff_doc(params);
-  if (d == 0) {
+  var doc: Doc* = formatting_doc(params);
+  if (doc == 0) {
     buf_str(out, "null");
     return true;
   }
 
   var range: JNode* = j_get(params, "range");
-  var lo: int64 = ff_offset(d, j_get(range, "start"));
-  var hi: int64 = ff_offset(d, j_get(range, "end"));
-  var rs: int64 = 0;
-  var re: int64 = 0;
+  var start: int64 = formatting_offset(doc, j_get(range, "start"));
+  var end: int64 = formatting_offset(doc, j_get(range, "end"));
+  var edit_start: int64 = 0;
+  var edit_end: int64 = 0;
 
-  var old: string = doc_text(d);
+  var old: string = doc_text(doc);
   var fresh: Buf* = buf_new(str_length(old) + 64);
   defer buf_free(fresh);
-  if (fmt_range(old, lo, hi, &rs, &re, fresh) != FMT_OK) {
+  if (fmt_range(old, start, end, &edit_start, &edit_end, fresh) != FMT_OK) {
     buf_str(out, "null");
     return true;
   }
 
-  if (str_equal(str_substring(old, rs, re), buf_view(fresh))) {
+  if (str_equal(str_substring(old, edit_start, edit_end), buf_view(fresh))) {
     buf_str(out, "[]");
     return true;
   }
 
-  ff_edit(out, d, rs, re, buf_view(fresh));
+  formatting_write_edit(out, doc, edit_start, edit_end, buf_view(fresh));
   return true;
 }

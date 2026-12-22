@@ -12,212 +12,211 @@ import "mlsp/index/store";
 import "mlsp/index/resolve";
 import "mlsp/feature/common";
 
-const CP_MAX_ITEMS = 500;
-const CP_DETAIL_MAX = 120;
-const CP_KEYWORD = 14;
-const CP_FILE = 17;
-const CP_FOLDER = 19;
+const COMPLETION_MAX_ITEMS = 500;
+const COMPLETION_DETAIL_MAX = 120;
+const COMPLETION_KIND_KEYWORD = 14;
+const COMPLETION_KIND_FILE = 17;
+const COMPLETION_KIND_FOLDER = 19;
 
-const CP_NONE = 0;
-const CP_NAMES = 1;
-const CP_IMPORT = 2;
+const COMPLETION_NONE = 0;
+const COMPLETION_NAMES = 1;
+const COMPLETION_IMPORT = 2;
 
-struct CpCtx {
+struct CompletionContext {
   mode: int64;
-  off: int64;
+  offset: int64;
   start: int64;
-  dot: int64;
+  dot_index: int64;
 }
 
-struct CpOut {
-  w: JW*;
-  seen: Map*;
-  keep: Vec*;
+struct CompletionOutput {
+  writer: JW*;
+  seen_labels: Map*;
+  owned_labels: Vec*;
   tmp: Buf*;
   prefix: string;
-  n: int64;
+  count: int64;
 }
 
-fn cp_squash(b: Buf*, s: string) {
+fn completion_squash_spaces(buf: Buf*, text: string) {
   var gap: bool = false;
-  var i: int64 = 0;
+  var index: int64 = 0;
 
-  while (i < str_length(s)) {
-    var c: int32 = str_char_at(s, i);
-    if (char_is_space(c)) {
+  while (index < str_length(text)) {
+    var byte: int32 = str_char_at(text, index);
+    if (char_is_space(byte)) {
       gap = true;
     } else {
-      if (gap && b->len > 0) {
-        buf_byte(b, 32);
+      if (gap && buf->len > 0) {
+        buf_byte(buf, 32);
       }
 
       gap = false;
-      buf_byte(b, c);
+      buf_byte(buf, byte);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 }
 
-// the first max characters of s, never cutting a multibyte character
-fn cp_cut(s: string, max: int64) -> string {
-  var i: int64 = 0;
-  var n: int64 = 0;
-  while (i < str_length(s) && n < max) {
-    i = i + utf8_len_at(s, i);
-    n = n + 1;
+// max counts characters, so a multibyte character is never cut
+fn completion_cut(text: string, max: int64) -> string {
+  var end: int64 = 0;
+  var char_count: int64 = 0;
+  while (end < str_length(text) && char_count < max) {
+    end = end + utf8_len_at(text, end);
+    char_count = char_count + 1;
   }
 
-  return str_substring(s, 0, i);
+  return str_substring(text, 0, end);
 }
 
-fn cp_add(o: CpOut*, label: string, kind: int64, sig: string) {
-  if (o->n >= CP_MAX_ITEMS || !str_has_prefix(label, o->prefix) ||
-      map_has(o->seen, label)) {
+fn completion_add(output: CompletionOutput*, label: string, kind: int64, signature: string) {
+  if (output->count >= COMPLETION_MAX_ITEMS || !str_has_prefix(label, output->prefix) ||
+      map_has(output->seen_labels, label)) {
     return;
   }
 
-  map_put(o->seen, label, (rawptr)o);
-  o->n = o->n + 1;
-  jw_obj(o->w);
-  jw_kstr(o->w, "label", label);
-  jw_kint(o->w, "kind", kind);
+  map_put(output->seen_labels, label, (rawptr)output);
+  output->count = output->count + 1;
+  jw_obj(output->writer);
+  jw_kstr(output->writer, "label", label);
+  jw_kint(output->writer, "kind", kind);
 
-  buf_clear(o->tmp);
-  cp_squash(o->tmp, sig);
-  if (o->tmp->len > 0) {
-    jw_kstr(o->w, "detail", cp_cut(buf_view(o->tmp), CP_DETAIL_MAX));
+  buf_clear(output->tmp);
+  completion_squash_spaces(output->tmp, signature);
+  if (output->tmp->len > 0) {
+    jw_kstr(output->writer, "detail", completion_cut(buf_view(output->tmp), COMPLETION_DETAIL_MAX));
   }
 
-  jw_end_obj(o->w);
+  jw_end_obj(output->writer);
 }
 
-// takes over the bytes of label, which stay valid until the request ends
-fn cp_add_owned(o: CpOut*, label: string, kind: int64) {
-  vec_push(o->keep, (rawptr)label.chars);
-  cp_add(o, label, kind, "");
+// owns the bytes of label until the request ends
+fn completion_add_owned(output: CompletionOutput*, label: string, kind: int64) {
+  vec_push(output->owned_labels, (rawptr)label.chars);
+  completion_add(output, label, kind, "");
 }
 
-// by_mname lists a method written as a function by its method name
-fn cp_add_decls(o: CpOut*, v: Vec*, by_mname: bool) {
-  var i: int64 = 0;
-  while (i < v->len) {
-    var d: Decl* = (Decl*)vec_get(v, i);
-    var label: string = d->name;
-    if (by_mname && str_length(d->mname) > 0 &&
-        (d->kind == K_FN || d->kind == K_EXTERN_FN)) {
-      label = d->mname;
+// by_method_name lists a method written as a function by its method name
+fn completion_add_decls(output: CompletionOutput*, decls: Vec*, by_method_name: bool) {
+  var index: int64 = 0;
+  while (index < decls->len) {
+    var decl: Decl* = (Decl*)vec_get(decls, index);
+    var label: string = decl->name;
+    if (by_method_name && str_length(decl->mname) > 0 &&
+        (decl->kind == K_FN || decl->kind == K_EXTERN_FN)) {
+      label = decl->mname;
     }
 
-    cp_add(o, label, ft_item_kind(d->kind), d->sig);
-    i = i + 1;
+    completion_add(output, label, ft_item_kind(decl->kind), decl->sig);
+    index = index + 1;
   }
 }
 
-fn cp_add_words(o: CpOut*, words: string, kind: int64) {
-  var i: int64 = 0;
-  while (i < str_length(words)) {
-    var e: int64 = str_search_from(words, " ", i);
-    if (e < 0) {
-      e = str_length(words);
+fn completion_add_words(output: CompletionOutput*, words: string, kind: int64) {
+  var start: int64 = 0;
+  while (start < str_length(words)) {
+    var end: int64 = str_search_from(words, " ", start);
+    if (end < 0) {
+      end = str_length(words);
     }
 
-    cp_add(o, str_substring(words, i, e), kind, "");
-    i = e + 1;
+    completion_add(output, str_substring(words, start, end), kind, "");
+    start = end + 1;
   }
 }
 
-fn cp_keywords(o: CpOut*) {
-  var k: int64 = CP_KEYWORD;
-  cp_add_words(o, "asm barrier break case const continue default", k);
-  cp_add_words(o, "defer dispatch else enum errdefer export extern", k);
-  cp_add_words(o, "fn for if impl import import_str match method", k);
-  cp_add_words(o, "new private return struct switch this trait", k);
-  cp_add_words(o, "var where while workgroup", k);
+fn completion_add_keywords(output: CompletionOutput*) {
+  var kind: int64 = COMPLETION_KIND_KEYWORD;
+  completion_add_words(output, "asm barrier break case const continue default", kind);
+  completion_add_words(output, "defer dispatch else enum errdefer export extern", kind);
+  completion_add_words(output, "fn for if impl import import_str match method", kind);
+  completion_add_words(output, "new private return struct switch this trait", kind);
+  completion_add_words(output, "var where while workgroup", kind);
 
-  k = ft_item_kind(K_TYPE);
-  cp_add_words(o, "int8 int16 int32 int64 uint8 uint16 uint32 uint64", k);
-  cp_add_words(o, "float32 float64 string bool char cstring rawptr", k);
+  kind = ft_item_kind(K_TYPE);
+  completion_add_words(output, "int8 int16 int32 int64 uint8 uint16 uint32 uint64", kind);
+  completion_add_words(output, "float32 float64 string bool char cstring rawptr", kind);
 }
 
-// the last token that starts before off
-fn cp_tok_before(ts: TokenList*, off: int64) -> int64 {
-  var lo: int64 = 0;
-  var hi: int64 = ts->count;
-  while (lo < hi) {
-    var mid: int64 = (lo + hi) / 2;
-    if (ts->items[mid].start < off) {
-      lo = mid + 1;
+// answers -1 when no token starts before offset
+fn completion_token_before(tokens: TokenList*, offset: int64) -> int64 {
+  var low: int64 = 0;
+  var high: int64 = tokens->count;
+  while (low < high) {
+    var middle: int64 = (low + high) / 2;
+    if (tokens->items[middle].start < offset) {
+      low = middle + 1;
     } else {
-      hi = mid;
+      high = middle;
     }
   }
 
-  return lo - 1;
+  return low - 1;
 }
 
-fn cp_prev_code(ts: TokenList*, i: int64) -> int64 {
-  var j: int64 = i;
-  while (j >= 0 && token_is_comment(&ts->items[j])) {
-    j = j - 1;
+fn completion_previous_code(tokens: TokenList*, index: int64) -> int64 {
+  var previous: int64 = index;
+  while (previous >= 0 && token_is_comment(&tokens->items[previous])) {
+    previous = previous - 1;
   }
 
-  return j;
+  return previous;
 }
 
-fn cp_punct(fi: FileIndex*, i: int64, s: string) -> bool {
-  if (i < 0) {
+fn completion_is_punctuation(file: FileIndex*, index: int64, text: string) -> bool {
+  if (index < 0) {
     return false;
   }
 
-  var t: Token* = &fi->toks->items[i];
-  return t->kind == TOKEN_PUNCTUATION && str_equal(token_text(fi->text, t), s);
+  var token: Token* = &file->toks->items[index];
+  return token->kind == TOKEN_PUNCTUATION && str_equal(token_text(file->text, token), text);
 }
 
-fn cp_word(fi: FileIndex*, i: int64, a: string, b: string) -> bool {
-  if (i < 0 || fi->toks->items[i].kind != TOKEN_IDENTIFIER) {
+fn completion_is_word(file: FileIndex*, index: int64, first: string, second: string) -> bool {
+  if (index < 0 || file->toks->items[index].kind != TOKEN_IDENTIFIER) {
     return false;
   }
 
-  var s: string = token_text(fi->text, &fi->toks->items[i]);
-  return str_equal(s, a) || str_equal(s, b);
+  var text: string = token_text(file->text, &file->toks->items[index]);
+  return str_equal(text, first) || str_equal(text, second);
 }
 
-// true when off lies in the verbatim text of a comment, char or string piece
-fn cp_inside(t: Token*, off: int64) -> bool {
-  var end: int64 = t->start + t->len;
-  var k: int32 = t->kind;
-  var text: bool = k == TOKEN_LINE_COMMENT || k == TOKEN_BLOCK_COMMENT ||
-    k == TOKEN_CHAR || k == TOKEN_STRING || k == TOKEN_STRING_BEGIN || k == TOKEN_STRING_MIDDLE ||
-    k == TOKEN_STRING_END;
+// code between string pieces counts as outside
+fn completion_inside_text(token: Token*, offset: int64) -> bool {
+  var end: int64 = token->start + token->len;
+  var kind: int32 = token->kind;
+  var is_text: bool = kind == TOKEN_LINE_COMMENT || kind == TOKEN_BLOCK_COMMENT ||
+    kind == TOKEN_CHAR || kind == TOKEN_STRING || kind == TOKEN_STRING_BEGIN ||
+    kind == TOKEN_STRING_MIDDLE || kind == TOKEN_STRING_END;
 
-  if (!text || off > end) {
+  if (!is_text || offset > end) {
     return false;
   }
 
-  if (off < end || k == TOKEN_LINE_COMMENT) {
+  if (offset < end || kind == TOKEN_LINE_COMMENT) {
     return true;
   }
 
-  return (t->flags & FLAG_UNTERMINATED) != 0 &&
-    (k == TOKEN_BLOCK_COMMENT || k == TOKEN_STRING || k == TOKEN_STRING_END);
+  return (token->flags & FLAG_UNTERMINATED) != 0 &&
+    (kind == TOKEN_BLOCK_COMMENT || kind == TOKEN_STRING || kind == TOKEN_STRING_END);
 }
 
-// true when the arrow at j begins a return type
-fn cp_returns(fi: FileIndex*, j: int64) -> bool {
-  var ts: TokenList* = fi->toks;
-  var p: int64 = cp_prev_code(ts, j - 1);
+fn completion_is_return_arrow(file: FileIndex*, arrow: int64) -> bool {
+  var tokens: TokenList* = file->toks;
+  var index: int64 = completion_previous_code(tokens, arrow - 1);
   var depth: int64 = 0;
-  var n: int64 = 0;
+  var steps: int64 = 0;
 
-  if (!cp_punct(fi, p, ")")) {
+  if (!completion_is_punctuation(file, index, ")")) {
     return false;
   }
 
-  while (p >= 0 && n < 256) {
-    if (cp_punct(fi, p, ")")) {
+  while (index >= 0 && steps < 256) {
+    if (completion_is_punctuation(file, index, ")")) {
       depth = depth + 1;
-    } else if (cp_punct(fi, p, "(")) {
+    } else if (completion_is_punctuation(file, index, "(")) {
       depth = depth - 1;
     }
 
@@ -225,202 +224,208 @@ fn cp_returns(fi: FileIndex*, j: int64) -> bool {
       break;
     }
 
-    p = cp_prev_code(ts, p - 1);
-    n = n + 1;
+    index = completion_previous_code(tokens, index - 1);
+    steps = steps + 1;
   }
 
-  var q: int64 = cp_prev_code(ts, p - 1);
-  var r: int64 = cp_prev_code(ts, q - 1);
-  return depth == 0 && (cp_punct(fi, q, ">") || cp_word(fi, q, "fn", "Fn") ||
-    cp_word(fi, r, "fn", "method") || cp_word(fi, r, "kernel", "rewrite"));
+  var before_open: int64 = completion_previous_code(tokens, index - 1);
+  var before_name: int64 = completion_previous_code(tokens, before_open - 1);
+  return depth == 0 && (completion_is_punctuation(file, before_open, ">") ||
+    completion_is_word(file, before_open, "fn", "Fn") ||
+    completion_is_word(file, before_name, "fn", "method") ||
+    completion_is_word(file, before_name, "kernel", "rewrite"));
 }
 
-fn cp_context(fi: FileIndex*, off: int64, c: CpCtx*) {
-  var ts: TokenList* = fi->toks;
-  var i: int64 = cp_tok_before(ts, off);
-  c->mode = CP_NAMES;
-  c->off = off;
-  c->dot = -1;
-  c->start = off;
+fn completion_find_context(file: FileIndex*, offset: int64, context: CompletionContext*) {
+  var tokens: TokenList* = file->toks;
+  var current: int64 = completion_token_before(tokens, offset);
+  context->mode = COMPLETION_NAMES;
+  context->offset = offset;
+  context->dot_index = -1;
+  context->start = offset;
 
-  while (c->start > 0 && char_is_identifier(str_char_at(fi->text, c->start - 1))) {
-    c->start = c->start - 1;
+  while (context->start > 0 && char_is_identifier(str_char_at(file->text, context->start - 1))) {
+    context->start = context->start - 1;
   }
 
-  if (i >= 0 && cp_inside(&ts->items[i], off)) {
-    c->mode = CP_NONE;
-    var j0: int64 = cp_prev_code(ts, i - 1);
-    if (ts->items[i].kind == TOKEN_STRING && cp_word(fi, j0, "import", "from")) {
-      c->mode = CP_IMPORT;
-      c->start = ts->items[i].start + 1;
+  if (current >= 0 && completion_inside_text(&tokens->items[current], offset)) {
+    context->mode = COMPLETION_NONE;
+    var import_word: int64 = completion_previous_code(tokens, current - 1);
+    if (tokens->items[current].kind == TOKEN_STRING &&
+        completion_is_word(file, import_word, "import", "from")) {
+      context->mode = COMPLETION_IMPORT;
+      context->start = tokens->items[current].start + 1;
     }
 
     return;
   }
 
-  if (c->start < off && char_is_digit(str_char_at(fi->text, c->start))) {
-    c->mode = CP_NONE;
+  if (context->start < offset && char_is_digit(str_char_at(file->text, context->start))) {
+    context->mode = COMPLETION_NONE;
     return;
   }
 
-  var j: int64 = cp_prev_code(ts, cp_tok_before(ts, c->start));
-  var dot: bool = cp_punct(fi, j, ".") ||
-    (cp_punct(fi, j, "->") && !cp_returns(fi, j));
-  if (dot && ts->items[j].start + ts->items[j].len <= c->start) {
-    c->dot = j;
+  var before_start: int64 = completion_token_before(tokens, context->start);
+  var previous: int64 = completion_previous_code(tokens, before_start);
+  var is_dot: bool = completion_is_punctuation(file, previous, ".") ||
+    (completion_is_punctuation(file, previous, "->") &&
+      !completion_is_return_arrow(file, previous));
+  if (is_dot && tokens->items[previous].start + tokens->items[previous].len <= context->start) {
+    context->dot_index = previous;
   }
 }
 
-// true when the name before the dot at j is an import alias
-fn cp_is_alias(fi: FileIndex*, j: int64) -> bool {
-  var p: int64 = cp_prev_code(fi->toks, j - 1);
-  var i: int64 = 0;
-  while (p >= 0 && i < fi->imports->len) {
-    var a: string = ((Import*)vec_get(fi->imports, i))->alias;
-    if (str_length(a) > 0 && cp_word(fi, p, a, a)) {
+fn completion_is_import_alias(file: FileIndex*, dot: int64) -> bool {
+  var name_index: int64 = completion_previous_code(file->toks, dot - 1);
+  var index: int64 = 0;
+  while (name_index >= 0 && index < file->imports->len) {
+    var alias: string = ((Import*)vec_get(file->imports, index))->alias;
+    if (str_length(alias) > 0 && completion_is_word(file, name_index, alias, alias)) {
       return true;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return false;
 }
 
-fn cp_dir_of(p: string) -> string {
-  var k: int64 = str_search_last_byte(p, 47);
-  if (k < 0) {
+fn completion_folder_of(path: string) -> string {
+  var slash: int64 = str_search_last_byte(path, 47);
+  if (slash < 0) {
     return str_copy(".");
   }
 
-  return str_copy(str_substring(p, 0, k));
+  return str_copy(str_substring(path, 0, slash));
 }
 
-fn cp_less(a: string, b: string) -> bool {
-  var i: int64 = 0;
-  while (i < str_length(a) && i < str_length(b)) {
-    if (str_char_at(a, i) != str_char_at(b, i)) {
-      return str_char_at(a, i) < str_char_at(b, i);
+fn completion_name_less(left: string, right: string) -> bool {
+  var index: int64 = 0;
+  while (index < str_length(left) && index < str_length(right)) {
+    if (str_char_at(left, index) != str_char_at(right, index)) {
+      return str_char_at(left, index) < str_char_at(right, index);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
-  return str_length(a) < str_length(b);
+  return str_length(left) < str_length(right);
 }
 
-fn cp_swap(v: Vec*, j: int64) {
-  var t: rawptr = v->items[j];
-  v->items[j] = v->items[j - 1];
-  v->items[j - 1] = t;
+fn completion_swap_previous(list: Vec*, index: int64) {
+  var moved: rawptr = list->items[index];
+  list->items[index] = list->items[index - 1];
+  list->items[index - 1] = moved;
 }
 
-// sorts names bytewise and moves kinds with them
-fn cp_sort(names: Vec*, kinds: Vec*) {
-  var i: int64 = 1;
-  while (i < names->len) {
-    var j: int64 = i;
-    while (j > 0 && cp_less(*(string*)vec_get(names, j),
-                            *(string*)vec_get(names, j - 1))) {
-      cp_swap(names, j);
-      cp_swap(kinds, j);
-      j = j - 1;
+fn completion_sort_names(names: Vec*, kinds: Vec*) {
+  var sorted_count: int64 = 1;
+  while (sorted_count < names->len) {
+    var index: int64 = sorted_count;
+    while (index > 0 &&
+           completion_name_less(
+             *(string*)vec_get(names, index),
+             *(string*)vec_get(names, index - 1)
+           )) {
+      completion_swap_previous(names, index);
+      completion_swap_previous(kinds, index);
+      index = index - 1;
     }
 
-    i = i + 1;
+    sorted_count = sorted_count + 1;
   }
 }
 
-// the name without a platform suffix, as the compiler picks them in std
-fn cp_fold(s: string) -> string {
-  var k: int64 = str_search_last_byte(s, 46);
-  var ext: string = str_substring_from(s, k);
-  if (k > 0 && (str_equal(ext, ".linux") || str_equal(ext, ".windows") ||
-                str_equal(ext, ".macos") || str_equal(ext, ".metal"))) {
-    return str_substring(s, 0, k);
+// the compiler picks the platform file in std, so an import leaves the suffix out
+fn completion_drop_platform(name: string) -> string {
+  var dot: int64 = str_search_last_byte(name, 46);
+  var extension: string = str_substring_from(name, dot);
+  if (dot > 0 && (str_equal(extension, ".linux") || str_equal(extension, ".windows") ||
+                  str_equal(extension, ".macos") || str_equal(extension, ".metal"))) {
+    return str_substring(name, 0, dot);
   }
 
-  return s;
+  return name;
 }
 
-fn cp_entry(o: CpOut*, name: string, kind: int64, std: bool) {
+fn completion_add_entry(output: CompletionOutput*, name: string, kind: int64, is_std: bool) {
   if (str_length(name) == 0 || str_char_at(name, 0) == 46 || str_equal(name, "build")) {
     return;
   }
 
   if (kind == ENT_DIR) {
-    cp_add_owned(o, str_concat(name, "/"), CP_FOLDER);
+    completion_add_owned(output, str_concat(name, "/"), COMPLETION_KIND_FOLDER);
   } else if (str_has_suffix(name, ".mettle")) {
     var stem: string = str_substring(name, 0, str_length(name) - 7);
-    if (std) {
-      stem = cp_fold(stem);
+    if (is_std) {
+      stem = completion_drop_platform(stem);
     }
 
-    cp_add_owned(o, str_copy(stem), CP_FILE);
+    completion_add_owned(output, str_copy(stem), COMPLETION_KIND_FILE);
   }
 }
 
-fn cp_scan(o: CpOut*, path: string, std: bool) {
+fn completion_scan_folder(output: CompletionOutput*, path: string, is_std: bool) {
   var names: Vec* = vec_new();
   var kinds: Vec* = vec_new();
-  var i: int64 = 0;
+  var index: int64 = 0;
   if (sys_list_dir(path, names, kinds)) {
-    cp_sort(names, kinds);
+    completion_sort_names(names, kinds);
   }
 
-  while (i < names->len) {
-    var nm: string* = (string*)vec_get(names, i);
-    cp_entry(o, *nm, (int64)vec_get(kinds, i), std);
-    str_free(*nm);
-    free(nm);
-    i = i + 1;
+  while (index < names->len) {
+    var name: string* = (string*)vec_get(names, index);
+    completion_add_entry(output, *name, (int64)vec_get(kinds, index), is_std);
+    str_free(*name);
+    free(name);
+    index = index + 1;
   }
 
   vec_free(names);
   vec_free(kinds);
 }
 
-fn cp_scan_in(o: CpOut*, base: string, rel: string, std: bool) {
-  var path: string = str_concat3(base, "/", rel);
-  cp_scan(o, path, std);
+fn completion_scan_inside(output: CompletionOutput*, base: string, relative: string, is_std: bool) {
+  var path: string = str_concat3(base, "/", relative);
+  completion_scan_folder(output, path, is_std);
   str_free(path);
 }
 
-// one mettle.deps file: package names at the top, else the folder of rel
-fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
-  var f: string = str_concat(ddir, "/mettle.deps");
+// an empty relative path lists the package names
+fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative: string) {
+  var deps_path: string = str_concat(folder, "/mettle.deps");
   var src: Buf* = 0;
-  var i: int64 = 0;
+  var start: int64 = 0;
 
-  if (sys_is_file(f)) {
-    src = sys_read_file(f);
+  if (sys_is_file(deps_path)) {
+    src = sys_read_file(deps_path);
   }
 
-  str_free(f);
+  str_free(deps_path);
 
-  while (src != 0 && i < src->len) {
-    var e: int64 = str_search_from(buf_view(src), "\n", i);
-    if (e < 0) {
-      e = src->len;
+  while (src != 0 && start < src->len) {
+    var end: int64 = str_search_from(buf_view(src), "\n", start);
+    if (end < 0) {
+      end = src->len;
     }
 
-    var t: string = str_strip(str_substring(buf_view(src), i, e));
-    var eq: int64 = str_search_byte(t, 61);
-    var name: string = str_strip(str_substring(t, 0, eq));
-    var value: string = str_strip(str_substring_from(t, eq + 1));
-    var cut: int64 = str_search_byte(rel, 47);
-    i = e + 1;
-    if (eq < 1 || str_char_at(t, 0) == 35 || str_length(value) == 0) {
+    var line: string = str_strip(str_substring(buf_view(src), start, end));
+    var equals: int64 = str_search_byte(line, 61);
+    var name: string = str_strip(str_substring(line, 0, equals));
+    var value: string = str_strip(str_substring_from(line, equals + 1));
+    var slash: int64 = str_search_byte(relative, 47);
+    start = end + 1;
+    if (equals < 1 || str_char_at(line, 0) == 35 || str_length(value) == 0) {
       continue;
     }
 
-    if (str_length(rel) == 0) {
-      cp_add_owned(o, str_concat(name, "/"), CP_FOLDER);
-    } else if (str_equal(name, str_substring(rel, 0, cut)) && sys_is_abs(value)) {
-      cp_scan_in(o, value, str_substring_from(rel, cut + 1), false);
-    } else if (str_equal(name, str_substring(rel, 0, cut))) {
-      var base: string = str_concat3(ddir, "/", value);
-      cp_scan_in(o, base, str_substring_from(rel, cut + 1), false);
+    if (str_length(relative) == 0) {
+      completion_add_owned(output, str_concat(name, "/"), COMPLETION_KIND_FOLDER);
+    } else if (str_equal(name, str_substring(relative, 0, slash)) && sys_is_abs(value)) {
+      completion_scan_inside(output, value, str_substring_from(relative, slash + 1), false);
+    } else if (str_equal(name, str_substring(relative, 0, slash))) {
+      var base: string = str_concat3(folder, "/", value);
+      completion_scan_inside(output, base, str_substring_from(relative, slash + 1), false);
       str_free(base);
     }
   }
@@ -428,222 +433,226 @@ fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
   buf_free(src);
 }
 
-// the mettle.deps files from the importing file's folder up to the root
-fn cp_deps(o: CpOut*, path: string, rel: string) {
-  var real: string = sys_realpath(path);
-  if (str_length(real) == 0) {
-    str_free(real);
-    real = str_copy(path);
+// the compiler reads mettle.deps in every folder up to the root
+fn completion_add_deps(output: CompletionOutput*, path: string, relative: string) {
+  var real_path: string = sys_realpath(path);
+  if (str_length(real_path) == 0) {
+    str_free(real_path);
+    real_path = str_copy(path);
   }
 
-  var top: string = cp_dir_of(real);
-  var cur: string = top;
-  var go: bool = true;
-  while (go) {
-    cp_dep_file(o, cur, rel);
-    var k: int64 = str_search_last_byte(cur, 47);
-    go = k > 0 && !(k == 2 && str_char_at(cur, 1) == 58);
-    if (go) {
-      cur = str_substring(cur, 0, k);
+  var folder: string = completion_folder_of(real_path);
+  var current: string = folder;
+  var has_parent: bool = true;
+  while (has_parent) {
+    completion_read_deps_file(output, current, relative);
+    var slash: int64 = str_search_last_byte(current, 47);
+    has_parent = slash > 0 && !(slash == 2 && str_char_at(current, 1) == 58);
+    if (has_parent) {
+      current = str_substring(current, 0, slash);
     }
   }
 
-  str_free(real);
-  str_free(top);
+  str_free(real_path);
+  str_free(folder);
 }
 
-// the places an import path can start from, in the order the store tries
-fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
-  var typed: string = str_substring(fi->text, c->start, c->off);
-  var cut: int64 = str_search_last_byte(typed, 47) + 1;
-  var rel: string = str_substring(typed, 0, cut);
+// the order matches the one the store tries
+fn completion_add_imports(
+  file: FileIndex*,
+  context: CompletionContext*,
+  output: CompletionOutput*
+) {
+  var typed: string = str_substring(file->text, context->start, context->offset);
+  var folder_end: int64 = str_search_last_byte(typed, 47) + 1;
+  var relative: string = str_substring(typed, 0, folder_end);
   var paths: Vec* = cfg_import_paths();
-  var i: int64 = 0;
-  o->prefix = str_substring_from(typed, cut);
+  var index: int64 = 0;
+  output->prefix = str_substring_from(typed, folder_end);
 
-  if (sys_is_abs(rel)) {
-    cp_scan(o, rel, false);
+  if (sys_is_abs(relative)) {
+    completion_scan_folder(output, relative, false);
     return;
   }
 
-  if (str_length(rel) == 0) {
-    cp_add(o, "std/", CP_FOLDER, "");
-  } else if (str_has_prefix(rel, "std/") && str_length(cfg_stdlib()) > 0) {
-    cp_scan_in(o, cfg_stdlib(), rel, true);
+  if (str_length(relative) == 0) {
+    completion_add(output, "std/", COMPLETION_KIND_FOLDER, "");
+  } else if (str_has_prefix(relative, "std/") && str_length(cfg_stdlib()) > 0) {
+    completion_scan_inside(output, cfg_stdlib(), relative, true);
   }
 
-  cp_deps(o, fi->path, rel);
-  var own: string = cp_dir_of(fi->path);
-  cp_scan_in(o, own, rel, false);
-  str_free(own);
+  completion_add_deps(output, file->path, relative);
+  var own_folder: string = completion_folder_of(file->path);
+  completion_scan_inside(output, own_folder, relative, false);
+  str_free(own_folder);
 
-  while (paths != 0 && i < paths->len) {
-    var p: string = *(string*)vec_get(paths, i);
-    if (str_length(p) > 0) {
-      cp_scan_in(o, p, rel, false);
+  while (paths != 0 && index < paths->len) {
+    var import_path: string = *(string*)vec_get(paths, index);
+    if (str_length(import_path) > 0) {
+      completion_scan_inside(output, import_path, relative, false);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   if (cfg_roots() != 0 && str_length(cfg_first_root()) > 0) {
-    cp_scan_in(o, cfg_first_root(), rel, false);
+    completion_scan_inside(output, cfg_first_root(), relative, false);
   }
 }
 
-fn cp_fill(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
-  var v: Vec* = vec_new();
-  if (c->mode == CP_IMPORT) {
-    cp_imports(fi, c, o);
-  } else if (c->dot >= 0) {
-    res_members(fi, c->off, v);
-    cp_add_decls(o, v, !cp_is_alias(fi, c->dot));
+fn completion_fill(file: FileIndex*, context: CompletionContext*, output: CompletionOutput*) {
+  var decls: Vec* = vec_new();
+  if (context->mode == COMPLETION_IMPORT) {
+    completion_add_imports(file, context, output);
+  } else if (context->dot_index >= 0) {
+    res_members(file, context->offset, decls);
+    completion_add_decls(output, decls, !completion_is_import_alias(file, context->dot_index));
   } else {
-    res_visible(fi, c->off, v);
-    cp_add_decls(o, v, false);
-    cp_keywords(o);
+    res_visible(file, context->offset, decls);
+    completion_add_decls(output, decls, false);
+    completion_add_keywords(output);
   }
 
-  vec_free(v);
+  vec_free(decls);
 }
 
 export fn feat_completion(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
     buf_str(out, "[]");
     return true;
   }
 
-  var off: int64 = ft_offset(fi, params);
-  var c: CpCtx;
-  cp_context(fi, off, &c);
-  var w: JW = jw_new(out);
-  jw_arr(&w);
+  var offset: int64 = ft_offset(file, params);
+  var context: CompletionContext;
+  completion_find_context(file, offset, &context);
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
 
-  if (c.mode != CP_NONE) {
-    var o: CpOut;
-    o.w = &w;
-    o.seen = map_new(256);
-    o.keep = vec_new();
-    o.tmp = buf_new(256);
-    o.prefix = str_substring(fi->text, c.start, off);
-    o.n = 0;
-    cp_fill(fi, &c, &o);
+  if (context.mode != COMPLETION_NONE) {
+    var output: CompletionOutput;
+    output.writer = &writer;
+    output.seen_labels = map_new(256);
+    output.owned_labels = vec_new();
+    output.tmp = buf_new(256);
+    output.prefix = str_substring(file->text, context.start, offset);
+    output.count = 0;
+    completion_fill(file, &context, &output);
 
-    var i: int64 = 0;
-    while (i < o.keep->len) {
-      free(vec_get(o.keep, i));
-      i = i + 1;
+    var index: int64 = 0;
+    while (index < output.owned_labels->len) {
+      free(vec_get(output.owned_labels, index));
+      index = index + 1;
     }
 
-    vec_free(o.keep);
-    map_free(o.seen);
-    buf_free(o.tmp);
+    vec_free(output.owned_labels);
+    map_free(output.seen_labels);
+    buf_free(output.tmp);
   }
 
-  jw_end_arr(&w);
+  jw_end_arr(&writer);
   return true;
 }
 
-// utf16 units in the first upto bytes of s
-fn cp_u16(s: string, upto: int64) -> int64 {
-  var n: int64 = 0;
-  var i: int64 = 0;
-  while (i < upto && i < str_length(s)) {
-    var len: int64 = utf8_len_at(s, i);
-    n = n + 1 + len / 4;
-    i = i + len;
+// end is a byte offset
+fn completion_utf16_units(text: string, end: int64) -> int64 {
+  var units: int64 = 0;
+  var index: int64 = 0;
+  while (index < end && index < str_length(text)) {
+    var len: int64 = utf8_len_at(text, index);
+    units = units + 1 + len / 4;
+    index = index + len;
   }
 
-  return n;
+  return units;
 }
 
-// writes one parameter label, answers where the next search starts
-fn cp_param(w: JW*, label: string, from: int64, text: string) -> int64 {
-  var at: int64 = str_search_from(label, text, from);
-  jw_obj(w);
-  if (at < 0) {
-    jw_kstr(w, "label", text);
-    jw_end_obj(w);
+// answers where the search for the next parameter starts
+fn completion_write_parameter(writer: JW*, label: string, from: int64, text: string) -> int64 {
+  var start: int64 = str_search_from(label, text, from);
+  jw_obj(writer);
+  if (start < 0) {
+    jw_kstr(writer, "label", text);
+    jw_end_obj(writer);
     return from;
   }
 
-  jw_key(w, "label");
-  jw_arr(w);
-  jw_int(w, cp_u16(label, at));
-  jw_int(w, cp_u16(label, at + str_length(text)));
-  jw_end_arr(w);
-  jw_end_obj(w);
-  return at + str_length(text);
+  jw_key(writer, "label");
+  jw_arr(writer);
+  jw_int(writer, completion_utf16_units(label, start));
+  jw_int(writer, completion_utf16_units(label, start + str_length(text)));
+  jw_end_arr(writer);
+  jw_end_obj(writer);
+  return start + str_length(text);
 }
 
 // a variant has its payload type as the one parameter
-fn cp_params(w: JW*, d: Decl*, label: string, tmp: Buf*) -> int64 {
-  var at: int64 = str_search_byte(label, 40) + 1;
-  var n: int64 = 0;
+fn completion_write_parameters(writer: JW*, decl: Decl*, label: string, tmp: Buf*) -> int64 {
+  var start: int64 = str_search_byte(label, 40) + 1;
+  var count: int64 = 0;
 
-  if (d->kind == K_VARIANT) {
-    cp_squash(tmp, d->type_text);
+  if (decl->kind == K_VARIANT) {
+    completion_squash_spaces(tmp, decl->type_text);
     if (tmp->len > 0) {
-      cp_param(w, label, at, buf_view(tmp));
-      n = 1;
+      completion_write_parameter(writer, label, start, buf_view(tmp));
+      count = 1;
     }
 
-    return n;
+    return count;
   }
 
-  while (n < d->params->len) {
+  while (count < decl->params->len) {
     buf_clear(tmp);
-    cp_squash(tmp, ((Decl*)vec_get(d->params, n))->sig);
-    at = cp_param(w, label, at, buf_view(tmp));
-    n = n + 1;
+    completion_squash_spaces(tmp, ((Decl*)vec_get(decl->params, count))->sig);
+    start = completion_write_parameter(writer, label, start, buf_view(tmp));
+    count = count + 1;
   }
 
-  return n;
+  return count;
 }
 
 export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
+  var file: FileIndex* = ft_file(params);
   var arg: int64 = 0;
-  var d: Decl* = 0;
-  if (fi != 0) {
-    d = res_call_at(fi, ft_offset(fi, params), &arg);
+  var decl: Decl* = 0;
+  if (file != 0) {
+    decl = res_call_at(file, ft_offset(file, params), &arg);
   }
 
-  if (d == 0) {
+  if (decl == 0) {
     buf_str(out, "null");
     return true;
   }
 
   var label: Buf* = buf_new(256);
   var tmp: Buf* = buf_new(128);
-  var w: JW = jw_new(out);
-  cp_squash(label, d->sig);
+  var writer: JW = jw_new(out);
+  completion_squash_spaces(label, decl->sig);
 
-  jw_obj(&w);
-  jw_key(&w, "signatures");
-  jw_arr(&w);
-  jw_obj(&w);
-  jw_kstr(&w, "label", buf_view(label));
-  jw_key(&w, "parameters");
-  jw_arr(&w);
+  jw_obj(&writer);
+  jw_key(&writer, "signatures");
+  jw_arr(&writer);
+  jw_obj(&writer);
+  jw_kstr(&writer, "label", buf_view(label));
+  jw_key(&writer, "parameters");
+  jw_arr(&writer);
 
-  var n: int64 = cp_params(&w, d, buf_view(label), tmp);
-  jw_end_arr(&w);
-  jw_end_obj(&w);
-  jw_end_arr(&w);
-  jw_kint(&w, "activeSignature", 0);
+  var parameter_count: int64 = completion_write_parameters(&writer, decl, buf_view(label), tmp);
+  jw_end_arr(&writer);
+  jw_end_obj(&writer);
+  jw_end_arr(&writer);
+  jw_kint(&writer, "activeSignature", 0);
 
-  if (arg >= n) {
-    arg = n - 1;
+  if (arg >= parameter_count) {
+    arg = parameter_count - 1;
   }
 
   if (arg < 0) {
     arg = 0;
   }
 
-  jw_kint(&w, "activeParameter", arg);
-  jw_end_obj(&w);
+  jw_kint(&writer, "activeParameter", arg);
+  jw_end_obj(&writer);
 
   buf_free(label);
   buf_free(tmp);

@@ -11,39 +11,39 @@ export struct RsBinding {
   values: string[8];
 }
 
-fn rs_skip_space(text: string, start: int64) -> int64 {
-  var k: int64 = start;
-  while (k < str_length(text) && char_is_space(str_char_at(text, k))) {
-    k = k + 1;
+fn skip_space(text: string, start: int64) -> int64 {
+  var end: int64 = start;
+  while (end < str_length(text) && char_is_space(str_char_at(text, end))) {
+    end = end + 1;
   }
 
-  return k;
+  return end;
 }
 
-fn rs_ident_end(text: string, start: int64) -> int64 {
-  var k: int64 = start;
-  while (k < str_length(text) && char_is_identifier(str_char_at(text, k))) {
-    k = k + 1;
+fn identifier_end(text: string, start: int64) -> int64 {
+  var end: int64 = start;
+  while (end < str_length(text) && char_is_identifier(str_char_at(text, end))) {
+    end = end + 1;
   }
 
-  return k;
+  return end;
 }
 
-fn rs_head_start(text: string) -> int64 {
-  var i: int64 = 0;
+fn type_head_start(text: string) -> int64 {
+  var offset: int64 = 0;
   var steps: int64 = 0;
 
   while (steps < 16) {
-    i = rs_skip_space(text, i);
-    if (i < str_length(text) && str_char_at(text, i) == 40) {
-      i = i + 1;
-    } else if (i >= str_length(text) || !char_is_letter(str_char_at(text, i))) {
+    offset = skip_space(text, offset);
+    if (offset < str_length(text) && str_char_at(text, offset) == 40) {
+      offset = offset + 1;
+    } else if (offset >= str_length(text) || !char_is_letter(str_char_at(text, offset))) {
       return -1;
-    } else if (rs_is_one_of(str_substring(text, i, rs_ident_end(text, i)),
+    } else if (rs_is_one_of(str_substring(text, offset, identifier_end(text, offset)),
                "volatile const")) {
-      i = rs_ident_end(text, i);
+      offset = identifier_end(text, offset);
     } else {
-      return i;
+      return offset;
     }
 
     steps = steps + 1;
@@ -53,40 +53,40 @@ fn rs_head_start(text: string) -> int64 {
 }
 
 export fn rs_type_head(text: string) -> string {
-  var i: int64 = rs_head_start(text);
-  if (i < 0) {
+  var start: int64 = type_head_start(text);
+  if (start < 0) {
     return "";
   }
 
-  return str_substring(text, i, rs_ident_end(text, i));
+  return str_substring(text, start, identifier_end(text, start));
 }
 
 export fn rs_after_type_head(text: string) -> int64 {
-  var i: int64 = rs_head_start(text);
-  if (i < 0) {
+  var start: int64 = type_head_start(text);
+  if (start < 0) {
     return str_length(text);
   }
 
-  return rs_skip_space(text, rs_ident_end(text, i));
+  return skip_space(text, identifier_end(text, start));
 }
 
-fn rs_angle_close(text: string, open_angle: int64) -> int64 {
+fn closing_angle_offset(text: string, open_angle: int64) -> int64 {
   var depth: int64 = 0;
-  var j: int64 = open_angle;
+  var offset: int64 = open_angle;
 
-  while (j < str_length(text)) {
-    var byte: int32 = str_char_at(text, j);
+  while (offset < str_length(text)) {
+    var byte: int32 = str_char_at(text, offset);
     if (byte == 60) {
       depth = depth + 1;
-    } else if (byte == 62 && !(j > 0 && str_char_at(text, j - 1) == 45)) {
+    } else if (byte == 62 && !(offset > 0 && str_char_at(text, offset - 1) == 45)) {
       depth = depth - 1;
     }
 
     if (depth == 0) {
-      return j;
+      return offset;
     }
 
-    j = j + 1;
+    offset = offset + 1;
   }
 
   return str_length(text);
@@ -98,45 +98,45 @@ export fn rs_generic_args(text: string) -> string {
     return "";
   }
 
-  return str_substring(text, open_angle + 1, rs_angle_close(text, open_angle));
+  return str_substring(text, open_angle + 1, closing_angle_offset(text, open_angle));
 }
 
 export fn rs_type_suffix(text: string) -> string {
   var cut: int64 = rs_after_type_head(text);
   if (cut < str_length(text) && str_char_at(text, cut) == 60) {
-    cut = rs_angle_close(text, cut) + 1;
+    cut = closing_angle_offset(text, cut) + 1;
   }
 
   return str_strip(str_substring_from(text, cut));
 }
 
-fn rs_nth_argument(list: string, position: int64) -> string {
+fn nth_argument(list: string, position: int64) -> string {
   var depth: int64 = 0;
   var part_start: int64 = 0;
   var count: int64 = 0;
-  var i: int64 = 0;
+  var offset: int64 = 0;
 
-  while (i <= str_length(list)) {
+  while (offset <= str_length(list)) {
     var byte: int32 = 44;
-    if (i < str_length(list)) {
-      byte = str_char_at(list, i);
+    if (offset < str_length(list)) {
+      byte = str_char_at(list, offset);
     }
 
-    if (byte == 44 && (depth <= 0 || i == str_length(list))) {
+    if (byte == 44 && (depth <= 0 || offset == str_length(list))) {
       if (count == position) {
-        return str_strip(str_substring(list, part_start, i));
+        return str_strip(str_substring(list, part_start, offset));
       }
 
       count = count + 1;
-      part_start = i + 1;
+      part_start = offset + 1;
     } else if (byte == 60 || byte == 40 || byte == 91) {
       depth = depth + 1;
-    } else if ((byte == 62 && !(i > 0 && str_char_at(list, i - 1) == 45)) ||
+    } else if ((byte == 62 && !(offset > 0 && str_char_at(list, offset - 1) == 45)) ||
                byte == 41 || byte == 93) {
       depth = depth - 1;
     }
 
-    i = i + 1;
+    offset = offset + 1;
   }
 
   return "";
@@ -151,25 +151,25 @@ export fn rs_has_layer(text: string) -> bool {
 
 export fn rs_peel_layer(text: string) -> string {
   var trimmed: string = str_strip(text);
-  var i: int64 = str_length(trimmed) - 1;
+  var offset: int64 = str_length(trimmed) - 1;
   var depth: int64 = 0;
 
-  if (i >= 0 && str_char_at(trimmed, i) == 42) {
-    return str_strip(str_substring(trimmed, 0, i));
+  if (offset >= 0 && str_char_at(trimmed, offset) == 42) {
+    return str_strip(str_substring(trimmed, 0, offset));
   }
 
-  while (i >= 0 && str_char_at(trimmed, str_length(trimmed) - 1) == 93) {
-    if (str_char_at(trimmed, i) == 93) {
+  while (offset >= 0 && str_char_at(trimmed, str_length(trimmed) - 1) == 93) {
+    if (str_char_at(trimmed, offset) == 93) {
       depth = depth + 1;
-    } else if (str_char_at(trimmed, i) == 91) {
+    } else if (str_char_at(trimmed, offset) == 91) {
       depth = depth - 1;
     }
 
     if (depth == 0) {
-      return str_strip(str_substring(trimmed, 0, i));
+      return str_strip(str_substring(trimmed, 0, offset));
     }
 
-    i = i - 1;
+    offset = offset - 1;
   }
 
   return trimmed;
@@ -184,7 +184,7 @@ export fn rs_strip_pointers(text: string) -> string {
   return trimmed;
 }
 
-fn rs_strip_qualifier(text: string) -> string {
+fn strip_qualifier(text: string) -> string {
   var trimmed: string = str_strip(text);
   if (str_has_prefix(trimmed, "volatile ")) {
     return str_strip(str_substring_from(trimmed, 9));
@@ -199,12 +199,12 @@ fn rs_strip_qualifier(text: string) -> string {
 
 export fn rs_function_return(text: string) -> string {
   var depth: int64 = 0;
-  var j: int64 = rs_after_type_head(text);
+  var offset: int64 = rs_after_type_head(text);
 
-  while (j < str_length(text)) {
-    if (str_char_at(text, j) == 40) {
+  while (offset < str_length(text)) {
+    if (str_char_at(text, offset) == 40) {
       depth = depth + 1;
-    } else if (str_char_at(text, j) == 41) {
+    } else if (str_char_at(text, offset) == 41) {
       depth = depth - 1;
     }
 
@@ -212,25 +212,26 @@ export fn rs_function_return(text: string) -> string {
       break;
     }
 
-    j = j + 1;
+    offset = offset + 1;
   }
 
-  j = rs_skip_space(text, j + 1);
-  if (j + 1 >= str_length(text) || str_char_at(text, j) != 45 || str_char_at(text, j + 1) != 62) {
+  offset = skip_space(text, offset + 1);
+  if (offset + 1 >= str_length(text) || str_char_at(text, offset) != 45 ||
+      str_char_at(text, offset + 1) != 62) {
     return "";
   }
 
-  return str_strip(str_substring_from(text, j + 2));
+  return str_strip(str_substring_from(text, offset + 2));
 }
 
 export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
-  var i: int64 = 0;
-  while (i < bindings->count) {
-    if (str_equal(bindings->names[i], name)) {
+  var index: int64 = 0;
+  while (index < bindings->count) {
+    if (str_equal(bindings->names[index], name)) {
       return;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   if (bindings->count < 8 && str_length(value) > 0) {
@@ -240,26 +241,25 @@ export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
   }
 }
 
-fn rs_binding_value(bindings: RsBinding*, name: string) -> string {
-  var i: int64 = 0;
-  while (i < bindings->count) {
-    if (str_equal(bindings->names[i], name)) {
-      return bindings->values[i];
+fn binding_value(bindings: RsBinding*, name: string) -> string {
+  var index: int64 = 0;
+  while (index < bindings->count) {
+    if (str_equal(bindings->names[index], name)) {
+      return bindings->values[index];
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return "";
 }
 
-export fn rs_bind_generics(bindings: RsBinding*, decl: Decl*,
-                           arguments: string) {
-  var i: int64 = 0;
-  while (decl != 0 && i < decl->generics->len) {
-    var generic: Decl* = (Decl*)vec_get(decl->generics, i);
-    rs_binding_add(bindings, generic->name, rs_nth_argument(arguments, i));
-    i = i + 1;
+export fn rs_bind_generics(bindings: RsBinding*, decl: Decl*, arguments: string) {
+  var index: int64 = 0;
+  while (decl != 0 && index < decl->generics->len) {
+    var generic: Decl* = (Decl*)vec_get(decl->generics, index);
+    rs_binding_add(bindings, generic->name, nth_argument(arguments, index));
+    index = index + 1;
   }
 }
 
@@ -271,23 +271,23 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
   var out: Buf* = buf_new(str_length(text) + 32);
   defer buf_free(out);
   var changed: bool = false;
-  var i: int64 = 0;
+  var start: int64 = 0;
 
-  while (i < str_length(text)) {
-    var end: int64 = rs_ident_end(text, i);
-    var value: string = rs_binding_value(bindings, str_substring(text, i, end));
+  while (start < str_length(text)) {
+    var end: int64 = identifier_end(text, start);
+    var value: string = binding_value(bindings, str_substring(text, start, end));
 
-    if (end == i || !char_is_letter(str_char_at(text, i))) {
-      buf_byte(out, str_char_at(text, i));
-      end = i + 1;
+    if (end == start || !char_is_letter(str_char_at(text, start))) {
+      buf_byte(out, str_char_at(text, start));
+      end = start + 1;
     } else if (str_length(value) > 0) {
       buf_str(out, value);
       changed = true;
     } else {
-      buf_str(out, str_substring(text, i, end));
+      buf_str(out, str_substring(text, start, end));
     }
 
-    i = end;
+    start = end;
   }
 
   if (!changed) {
@@ -297,70 +297,87 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
   return rs_arena_copy(out);
 }
 
-fn rs_is_generic_name(decl: Decl*, word: string) -> bool {
-  var i: int64 = 0;
-  while (i < decl->generics->len) {
-    if (str_equal(((Decl*)vec_get(decl->generics, i))->name, word)) {
+fn is_generic_name(decl: Decl*, word: string) -> bool {
+  var index: int64 = 0;
+  while (index < decl->generics->len) {
+    if (str_equal(((Decl*)vec_get(decl->generics, index))->name, word)) {
       return true;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return false;
 }
 
 export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
-  var i: int64 = 0;
+  var start: int64 = 0;
 
-  while (i < str_length(text)) {
-    var end: int64 = rs_ident_end(text, i);
-    if (end > i && char_is_letter(str_char_at(text, i)) &&
-        rs_is_generic_name(decl, str_substring(text, i, end))) {
+  while (start < str_length(text)) {
+    var end: int64 = identifier_end(text, start);
+    if (end > start && char_is_letter(str_char_at(text, start)) &&
+        is_generic_name(decl, str_substring(text, start, end))) {
       return true;
     }
 
-    if (end == i) {
-      end = i + 1;
+    if (end == start) {
+      end = start + 1;
     }
 
-    i = end;
+    start = end;
   }
 
   return false;
 }
 
-export fn rs_unify_types(decl: Decl*, bindings: RsBinding*, param_text: string,
-                         arg_text: string, depth: int64) {
-  var param_type: string = rs_strip_qualifier(param_text);
-  var arg_type: string = rs_strip_qualifier(arg_text);
+export fn rs_unify_types(
+  decl: Decl*,
+  bindings: RsBinding*,
+  parameter_text: string,
+  arg_text: string,
+  depth: int64
+) {
+  var parameter_type: string = strip_qualifier(parameter_text);
+  var arg_type: string = strip_qualifier(arg_text);
   if (depth > 6 || str_length(arg_type) == 0) {
     return;
   }
 
-  if (rs_is_generic_name(decl, param_type)) {
-    rs_binding_add(bindings, param_type, arg_type);
-  } else if (rs_has_layer(param_type)) {
+  if (is_generic_name(decl, parameter_type)) {
+    rs_binding_add(bindings, parameter_type, arg_type);
+  } else if (rs_has_layer(parameter_type)) {
     if (rs_has_layer(arg_type) &&
-        str_char_at(param_type, str_length(param_type) - 1) ==
+        str_char_at(parameter_type, str_length(parameter_type) - 1) ==
             str_char_at(arg_type, str_length(arg_type) - 1)) {
-      rs_unify_types(decl, bindings, rs_peel_layer(param_type),
-          rs_peel_layer(arg_type), depth + 1);
+      rs_unify_types(
+        decl,
+        bindings,
+        rs_peel_layer(parameter_type),
+        rs_peel_layer(arg_type),
+        depth + 1
+      );
     }
-  } else if (str_equal(rs_type_head(param_type), rs_type_head(arg_type))) {
-    var k: int64 = 0;
-    while (k < 6 &&
-           str_length(rs_nth_argument(rs_generic_args(param_type), k)) > 0) {
-      var param_arg: string = rs_nth_argument(rs_generic_args(param_type), k);
-      rs_unify_types(decl, bindings, param_arg,
-          rs_nth_argument(rs_generic_args(arg_type), k), depth + 1);
-      k = k + 1;
+  } else if (str_equal(rs_type_head(parameter_type), rs_type_head(arg_type))) {
+    var argument_index: int64 = 0;
+    while (argument_index < 6 &&
+           str_length(nth_argument(rs_generic_args(parameter_type), argument_index)) > 0) {
+      var parameter_argument: string = nth_argument(
+        rs_generic_args(parameter_type),
+        argument_index
+      );
+      rs_unify_types(
+        decl,
+        bindings,
+        parameter_argument,
+        nth_argument(rs_generic_args(arg_type), argument_index),
+        depth + 1
+      );
+      argument_index = argument_index + 1;
     }
   }
 }
 
-export fn rs_builtin_member(resolved: RsResult*, name: string,
-                            member: RsResult*) -> bool {
+export fn rs_builtin_member(resolved: RsResult*, name: string, member: RsResult*) -> bool {
   var text: string = resolved->text;
   var is_array: bool = str_length(text) > 0 && str_char_at(text, str_length(text) - 1) == 93;
   var is_string: bool = resolved->decl == 0 &&
@@ -369,8 +386,7 @@ export fn rs_builtin_member(resolved: RsResult*, name: string,
   if ((is_array || is_string) && str_equal(name, "length")) {
     rs_set_value(member, "int64", resolved->scope_file);
   } else if (is_array && str_equal(name, "data")) {
-    rs_set_value(member, rs_arena_concat(rs_peel_layer(text), "*"),
-        resolved->scope_file);
+    rs_set_value(member, rs_arena_concat(rs_peel_layer(text), "*"), resolved->scope_file);
   } else if (is_string && str_equal(name, "chars")) {
     rs_set_value(member, "uint8*", resolved->scope_file);
   }

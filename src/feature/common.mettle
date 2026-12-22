@@ -9,47 +9,51 @@ import "mlsp/index/store";
 export fn ft_file(params: JNode*) -> FileIndex* {
   var uri: string = j_str(j_get(params, "textDocument"), "uri");
   var path: string = uri_to_path(uri);
-  var fi: FileIndex* = 0;
+  var file: FileIndex* = 0;
   if (str_length(path) > 0) {
-    fi = idx_get(path);
+    file = idx_get(path);
   }
 
   str_free(path);
-  return fi;
+  return file;
 }
 
-export fn ft_pos_offset(fi: FileIndex*, pos: JNode*) -> int64 {
-  return pos_to_off(&fi->lines, fi->text, j_int(pos, "line", 0),
-                    j_int(pos, "character", 0));
+export fn ft_pos_offset(file: FileIndex*, pos: JNode*) -> int64 {
+  return pos_to_off(
+    &file->lines,
+    file->text,
+    j_int(pos, "line", 0),
+    j_int(pos, "character", 0)
+  );
 }
 
-export fn ft_offset(fi: FileIndex*, params: JNode*) -> int64 {
-  return ft_pos_offset(fi, j_get(params, "position"));
+export fn ft_offset(file: FileIndex*, params: JNode*) -> int64 {
+  return ft_pos_offset(file, j_get(params, "position"));
 }
 
-fn ft_pos(w: JW*, fi: FileIndex*, key: string, off: int64) {
-  var p: Pos = off_to_pos(&fi->lines, fi->text, off);
-  jw_key(w, key);
-  jw_obj(w);
-  jw_kint(w, "line", p.line);
-  jw_kint(w, "character", p.ch);
-  jw_end_obj(w);
+fn feature_write_position(writer: JW*, file: FileIndex*, key: string, offset: int64) {
+  var position: Pos = off_to_pos(&file->lines, file->text, offset);
+  jw_key(writer, key);
+  jw_obj(writer);
+  jw_kint(writer, "line", position.line);
+  jw_kint(writer, "character", position.ch);
+  jw_end_obj(writer);
 }
 
-export fn ft_range(w: JW*, fi: FileIndex*, a: int64, b: int64) {
-  jw_obj(w);
-  ft_pos(w, fi, "start", a);
-  ft_pos(w, fi, "end", b);
-  jw_end_obj(w);
+export fn ft_range(writer: JW*, file: FileIndex*, start: int64, end: int64) {
+  jw_obj(writer);
+  feature_write_position(writer, file, "start", start);
+  feature_write_position(writer, file, "end", end);
+  jw_end_obj(writer);
 }
 
-export fn ft_location(w: JW*, fi: FileIndex*, a: int64, b: int64) {
-  var uri: string = path_to_uri(fi->path);
-  jw_obj(w);
-  jw_kstr(w, "uri", uri);
-  jw_key(w, "range");
-  ft_range(w, fi, a, b);
-  jw_end_obj(w);
+export fn ft_location(writer: JW*, file: FileIndex*, start: int64, end: int64) {
+  var uri: string = path_to_uri(file->path);
+  jw_obj(writer);
+  jw_kstr(writer, "uri", uri);
+  jw_key(writer, "range");
+  ft_range(writer, file, start, end);
+  jw_end_obj(writer);
   str_free(uri);
 }
 

@@ -10,293 +10,309 @@ import "mlsp/index/model";
 import "mlsp/index/store";
 import "mlsp/feature/common";
 
-const SY_MAX_HITS = 200;
-const SY_FOLD_COMMENT = 1;
-const SY_FOLD_IMPORTS = 2;
+const SYMBOL_MAX_HITS = 200;
+const FOLD_KIND_COMMENT = 1;
+const FOLD_KIND_IMPORTS = 2;
 
-struct SyRange {
-  a: int64;
-  b: int64;
+struct SymbolRange {
+  start: int64;
+  end: int64;
 }
 
-struct SyFold {
-  last: int64*;
-  kind: uint8*;
-  n: int64;
+struct FoldTable {
+  last_lines: int64*;
+  kinds: uint8*;
+  line_count: int64;
 }
 
-fn sy_squash(b: Buf*, s: string) {
+fn symbol_squash_spaces(buf: Buf*, text: string) {
   var gap: bool = false;
-  var i: int64 = 0;
+  var index: int64 = 0;
 
-  while (i < str_length(s)) {
-    var c: int32 = str_char_at(s, i);
-    if (char_is_space(c)) {
+  while (index < str_length(text)) {
+    var byte: int32 = str_char_at(text, index);
+    if (char_is_space(byte)) {
       gap = true;
     } else {
-      if (gap && b->len > 0) {
-        buf_byte(b, 32);
+      if (gap && buf->len > 0) {
+        buf_byte(buf, 32);
       }
 
       gap = false;
-      buf_byte(b, c);
+      buf_byte(buf, byte);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 }
 
-fn sy_word_at(s: string, i: int64, w: string) -> bool {
-  var n: int64 = str_length(w);
-  if (i + n > str_length(s) || !str_equal(str_substring(s, i, i + n), w)) {
+fn symbol_word_at(text: string, index: int64, word: string) -> bool {
+  var word_len: int64 = str_length(word);
+  if (index + word_len > str_length(text) ||
+      !str_equal(str_substring(text, index, index + word_len), word)) {
     return false;
   }
 
-  if (i > 0 && char_is_identifier(str_char_at(s, i - 1))) {
+  if (index > 0 && char_is_identifier(str_char_at(text, index - 1))) {
     return false;
   }
 
-  return i + n >= str_length(s) || !char_is_identifier(str_char_at(s, i + n));
+  return index + word_len >= str_length(text) ||
+         !char_is_identifier(str_char_at(text, index + word_len));
 }
 
-fn sy_name(b: Buf*, d: Decl*) {
-  buf_clear(b);
-  if (d->kind != K_IMPL) {
-    sy_squash(b, d->name);
+fn symbol_name(buf: Buf*, decl: Decl*) {
+  buf_clear(buf);
+  if (decl->kind != K_IMPL) {
+    symbol_squash_spaces(buf, decl->name);
     return;
   }
 
-  var i: int64 = 0;
-  while (i < str_length(d->sig) && !sy_word_at(d->sig, i, "impl")) {
-    i = i + 1;
+  var start: int64 = 0;
+  while (start < str_length(decl->sig) && !symbol_word_at(decl->sig, start, "impl")) {
+    start = start + 1;
   }
 
-  if (i >= str_length(d->sig)) {
-    i = 0;
+  if (start >= str_length(decl->sig)) {
+    start = 0;
   }
 
-  sy_squash(b, str_substring_from(d->sig, i));
+  symbol_squash_spaces(buf, str_substring_from(decl->sig, start));
 }
 
-fn sy_name_range(d: Decl*) -> SyRange {
-  var r: SyRange;
-  r.a = d->name_start;
-  r.b = d->name_end;
-  if (r.a < 0 || r.b <= r.a) {
-    r.a = d->start;
-    r.b = d->end;
+fn symbol_name_range(decl: Decl*) -> SymbolRange {
+  var range: SymbolRange;
+  range.start = decl->name_start;
+  range.end = decl->name_end;
+  if (range.start < 0 || range.end <= range.start) {
+    range.start = decl->start;
+    range.end = decl->end;
   }
 
-  return r;
+  return range;
 }
 
-fn sy_ranges(w: JW*, fi: FileIndex*, d: Decl*) {
-  var sel: SyRange = sy_name_range(d);
-  var a: int64 = d->start;
-  var e: int64 = d->end;
-  if (a < 0 || e < a || sel.a < a || sel.b > e) {
-    a = sel.a;
-    e = sel.b;
+fn symbol_write_ranges(writer: JW*, file: FileIndex*, decl: Decl*) {
+  var selection: SymbolRange = symbol_name_range(decl);
+  var start: int64 = decl->start;
+  var end: int64 = decl->end;
+  if (start < 0 || end < start || selection.start < start || selection.end > end) {
+    start = selection.start;
+    end = selection.end;
   }
 
-  jw_key(w, "range");
-  ft_range(w, fi, a, e);
-  jw_key(w, "selectionRange");
-  ft_range(w, fi, sel.a, sel.b);
+  jw_key(writer, "range");
+  ft_range(writer, file, start, end);
+  jw_key(writer, "selectionRange");
+  ft_range(writer, file, selection.start, selection.end);
 }
 
-fn sy_symbol(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*) {
-  sy_name(tmp, d);
+fn symbol_write(writer: JW*, tmp: Buf*, file: FileIndex*, decl: Decl*) {
+  symbol_name(tmp, decl);
   if (tmp->len == 0) {
     return;
   }
 
-  jw_obj(w);
-  jw_kstr(w, "name", buf_view(tmp));
-  if (d->kind != K_IMPL) {
+  jw_obj(writer);
+  jw_kstr(writer, "name", buf_view(tmp));
+  if (decl->kind != K_IMPL) {
     buf_clear(tmp);
-    sy_squash(tmp, d->sig);
+    symbol_squash_spaces(tmp, decl->sig);
     if (tmp->len > 0) {
-      jw_kstr(w, "detail", buf_view(tmp));
+      jw_kstr(writer, "detail", buf_view(tmp));
     }
   }
 
-  jw_kint(w, "kind", ft_symbol_kind(d->kind));
-  sy_ranges(w, fi, d);
+  jw_kint(writer, "kind", ft_symbol_kind(decl->kind));
+  symbol_write_ranges(writer, file, decl);
 
-  if (d->kids != 0 && d->kids->len > 0) {
-    jw_key(w, "children");
-    jw_arr(w);
-    var i: int64 = 0;
-    while (i < d->kids->len) {
-      sy_symbol(w, tmp, fi, (Decl*)vec_get(d->kids, i));
-      i = i + 1;
+  if (decl->kids != 0 && decl->kids->len > 0) {
+    jw_key(writer, "children");
+    jw_arr(writer);
+    var index: int64 = 0;
+    while (index < decl->kids->len) {
+      symbol_write(writer, tmp, file, (Decl*)vec_get(decl->kids, index));
+      index = index + 1;
     }
 
-    jw_end_arr(w);
+    jw_end_arr(writer);
   }
 
-  jw_end_obj(w);
+  jw_end_obj(writer);
 }
 
 export fn feat_document_symbol(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
     buf_str(out, "null");
     return true;
   }
 
   var tmp: Buf* = buf_new(256);
   defer buf_free(tmp);
-  var w: JW = jw_new(out);
-  jw_arr(&w);
-  var i: int64 = 0;
-  while (i < fi->decls->len) {
-    sy_symbol(&w, tmp, fi, (Decl*)vec_get(fi->decls, i));
-    i = i + 1;
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
+  var index: int64 = 0;
+  while (index < file->decls->len) {
+    symbol_write(&writer, tmp, file, (Decl*)vec_get(file->decls, index));
+    index = index + 1;
   }
 
-  jw_end_arr(&w);
+  jw_end_arr(&writer);
   return true;
 }
 
-fn sy_low(c: int32) -> int32 {
-  if (c >= 65 && c <= 90) {
-    return c + 32;
+fn symbol_lower(byte: int32) -> int32 {
+  if (byte >= 65 && byte <= 90) {
+    return byte + 32;
   }
 
-  return c;
+  return byte;
 }
 
-fn sy_has(name: string, q: string) -> bool {
-  var i: int64 = 0;
-  while (i + str_length(q) <= str_length(name)) {
-    var k: int64 = 0;
-    while (k < str_length(q) && sy_low(str_char_at(name, i + k)) == sy_low(str_char_at(q, k))) {
-      k = k + 1;
+fn symbol_name_matches(name: string, query: string) -> bool {
+  var start: int64 = 0;
+  while (start + str_length(query) <= str_length(name)) {
+    var matched: int64 = 0;
+    while (matched < str_length(query) &&
+           symbol_lower(str_char_at(name, start + matched)) ==
+             symbol_lower(str_char_at(query, matched))) {
+      matched = matched + 1;
     }
 
-    if (k == str_length(q)) {
+    if (matched == str_length(query)) {
       return true;
     }
 
-    i = i + 1;
+    start = start + 1;
   }
 
   return false;
 }
 
-// writes d when its name holds the query, answers 1 when it did
-fn sy_hit(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*, parent: Decl*,
-          q: string) -> int64 {
-  sy_name(tmp, d);
-  if (tmp->len == 0 || !sy_has(buf_view(tmp), q)) {
+// answers the number of symbols written
+fn symbol_write_hit(
+  writer: JW*,
+  tmp: Buf*,
+  file: FileIndex*,
+  decl: Decl*,
+  parent: Decl*,
+  query: string
+) -> int64 {
+  symbol_name(tmp, decl);
+  if (tmp->len == 0 || !symbol_name_matches(buf_view(tmp), query)) {
     return 0;
   }
 
-  var r: SyRange = sy_name_range(d);
-  jw_obj(w);
-  jw_kstr(w, "name", buf_view(tmp));
-  jw_kint(w, "kind", ft_symbol_kind(d->kind));
-  jw_key(w, "location");
-  ft_location(w, fi, r.a, r.b);
+  var range: SymbolRange = symbol_name_range(decl);
+  jw_obj(writer);
+  jw_kstr(writer, "name", buf_view(tmp));
+  jw_kint(writer, "kind", ft_symbol_kind(decl->kind));
+  jw_key(writer, "location");
+  ft_location(writer, file, range.start, range.end);
   if (parent != 0) {
-    jw_kstr(w, "containerName", parent->name);
+    jw_kstr(writer, "containerName", parent->name);
   }
 
-  jw_end_obj(w);
+  jw_end_obj(writer);
   return 1;
 }
 
-fn sy_file_hits(w: JW*, tmp: Buf*, fi: FileIndex*, q: string,
-                room: int64) -> int64 {
-  var n: int64 = 0;
-  var i: int64 = 0;
-  while (i < fi->decls->len && n < room) {
-    var d: Decl* = (Decl*)vec_get(fi->decls, i);
-    n = n + sy_hit(w, tmp, fi, d, 0, q);
+fn symbol_write_file_hits(
+  writer: JW*,
+  tmp: Buf*,
+  file: FileIndex*,
+  query: string,
+  room: int64
+) -> int64 {
+  var count: int64 = 0;
+  var index: int64 = 0;
+  while (index < file->decls->len && count < room) {
+    var decl: Decl* = (Decl*)vec_get(file->decls, index);
+    count = count + symbol_write_hit(writer, tmp, file, decl, 0, query);
 
-    var j: int64 = 0;
-    while ((d->kind == K_STRUCT || d->kind == K_ENUM) && j < d->kids->len &&
-           n < room) {
-      var k: Decl* = (Decl*)vec_get(d->kids, j);
-      if (k->kind == K_METHOD || k->kind == K_VARIANT) {
-        n = n + sy_hit(w, tmp, fi, k, d, q);
+    var kid_index: int64 = 0;
+    while ((decl->kind == K_STRUCT || decl->kind == K_ENUM) && kid_index < decl->kids->len &&
+           count < room) {
+      var kid: Decl* = (Decl*)vec_get(decl->kids, kid_index);
+      if (kid->kind == K_METHOD || kid->kind == K_VARIANT) {
+        count = count + symbol_write_hit(writer, tmp, file, kid, decl, query);
       }
 
-      j = j + 1;
+      kid_index = kid_index + 1;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
-  return n;
+  return count;
 }
 
 export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
-  var q: string = j_str(params, "query");
-  var w: JW = jw_new(out);
-  jw_arr(&w);
+  var query: string = j_str(params, "query");
+  var writer: JW = jw_new(out);
+  jw_arr(&writer);
 
-  if (str_length(q) > 0) {
+  if (str_length(query) > 0) {
     var tmp: Buf* = buf_new(256);
     defer buf_free(tmp);
     var paths: Vec* = vec_new();
     idx_workspace(paths);
-    var n: int64 = 0;
-    var i: int64 = 0;
+    var count: int64 = 0;
+    var index: int64 = 0;
 
-    while (i < paths->len && n < SY_MAX_HITS) {
-      var path: string = str_from_cstr((cstring)vec_get(paths, i));
-      var fi: FileIndex* = idx_get(path);
-      if (fi != 0) {
-        n = n + sy_file_hits(&w, tmp, fi, q, SY_MAX_HITS - n);
+    while (index < paths->len && count < SYMBOL_MAX_HITS) {
+      var path: string = str_from_cstr((cstring)vec_get(paths, index));
+      var file: FileIndex* = idx_get(path);
+      if (file != 0) {
+        count = count + symbol_write_file_hits(&writer, tmp, file, query, SYMBOL_MAX_HITS - count);
       }
 
-      i = i + 1;
+      index = index + 1;
     }
 
     vec_free(paths);
   }
 
-  jw_end_arr(&w);
+  jw_end_arr(&writer);
   return true;
 }
 
 // keeps the longest range for each start line
-fn sy_fold_add(f: SyFold*, a: int64, b: int64, kind: int32) {
-  if (a < 0 || a >= f->n || b <= a || b <= f->last[a]) {
+fn fold_add(folds: FoldTable*, first_line: int64, last_line: int64, kind: int32) {
+  if (first_line < 0 || first_line >= folds->line_count || last_line <= first_line ||
+      last_line <= folds->last_lines[first_line]) {
     return;
   }
 
-  f->last[a] = b;
-  f->kind[a] = (uint8)kind;
+  folds->last_lines[first_line] = last_line;
+  folds->kinds[first_line] = (uint8)kind;
 }
 
-fn sy_first_on_line(fi: FileIndex*, line: int64, off: int64) -> bool {
-  var i: int64 = fi->lines.starts[line];
-  while (i < off) {
-    if (!char_is_space(str_char_at(fi->text, i))) {
+fn fold_first_on_line(file: FileIndex*, line: int64, offset: int64) -> bool {
+  var index: int64 = file->lines.starts[line];
+  while (index < offset) {
+    if (!char_is_space(str_char_at(file->text, index))) {
       return false;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return true;
 }
 
 // 0 for braces, 1 for brackets, 2 for parentheses, below zero otherwise
-fn sy_pair_kind(c: int32) -> int32 {
-  if (c == 123 || c == 125) {
+fn fold_pair_kind(byte: int32) -> int32 {
+  if (byte == 123 || byte == 125) {
     return 0;
   }
 
-  if (c == 91 || c == 93) {
+  if (byte == 91 || byte == 93) {
     return 1;
   }
 
-  if (c == 40 || c == 41) {
+  if (byte == 40 || byte == 41) {
     return 2;
   }
 
@@ -304,193 +320,199 @@ fn sy_pair_kind(c: int32) -> int32 {
 }
 
 // an opener is a line number times 4 plus its kind
-fn sy_close(f: SyFold*, fi: FileIndex*, stack: Vec*, depth: int64*, k: int32,
-            t: Token*) {
-  var line: int64 = line_of(&fi->lines, t->start);
-  var last: int64 = line;
-  if (sy_first_on_line(fi, line, t->start)) {
-    last = line - 1;
+fn fold_close_pair(
+  folds: FoldTable*,
+  file: FileIndex*,
+  stack: Vec*,
+  depth: int64*,
+  kind: int32,
+  token: Token*
+) {
+  var line: int64 = line_of(&file->lines, token->start);
+  var last_line: int64 = line;
+  if (fold_first_on_line(file, line, token->start)) {
+    last_line = line - 1;
   }
 
   while (stack->len > 0) {
-    var v: int64 = (int64)vec_get(stack, stack->len - 1);
+    var opener: int64 = (int64)vec_get(stack, stack->len - 1);
     stack->len = stack->len - 1;
-    depth[v % 4] = depth[v % 4] - 1;
-    if (v % 4 == (int64)k) {
-      sy_fold_add(f, v / 4, last, 0);
+    depth[opener % 4] = depth[opener % 4] - 1;
+    if (opener % 4 == (int64)kind) {
+      fold_add(folds, opener / 4, last_line, 0);
       return;
     }
   }
 }
 
-fn sy_pairs(f: SyFold*, fi: FileIndex*) {
-  var ts: TokenList* = fi->toks;
+fn fold_add_pairs(folds: FoldTable*, file: FileIndex*) {
+  var tokens: TokenList* = file->toks;
   var stack: Vec* = vec_new();
   var depth: int64[3];
-  var i: int64 = 0;
+  var index: int64 = 0;
 
-  while (i < ts->code_count) {
-    var t: Token* = &ts->items[ts->code[i]];
-    i = i + 1;
-    if (t->kind != TOKEN_PUNCTUATION || t->len != 1 || (t->flags & FLAG_INTERPOLATION) != 0) {
+  while (index < tokens->code_count) {
+    var token: Token* = &tokens->items[tokens->code[index]];
+    index = index + 1;
+    if (token->kind != TOKEN_PUNCTUATION || token->len != 1 ||
+        (token->flags & FLAG_INTERPOLATION) != 0) {
       continue;
     }
 
-    var c: int32 = str_char_at(fi->text, t->start);
-    var k: int32 = sy_pair_kind(c);
-    if (k < 0) {
+    var byte: int32 = str_char_at(file->text, token->start);
+    var kind: int32 = fold_pair_kind(byte);
+    if (kind < 0) {
       continue;
     }
 
-    if (c == 123 || c == 91 || c == 40) {
-      vec_push(stack, (rawptr)(line_of(&fi->lines, t->start) * 4 + (int64)k));
-      depth[k] = depth[k] + 1;
-    } else if (depth[k] > 0) {
-      sy_close(f, fi, stack, &depth[0], k, t);
+    if (byte == 123 || byte == 91 || byte == 40) {
+      vec_push(stack, (rawptr)(line_of(&file->lines, token->start) * 4 + (int64)kind));
+      depth[kind] = depth[kind] + 1;
+    } else if (depth[kind] > 0) {
+      fold_close_pair(folds, file, stack, &depth[0], kind, token);
     }
   }
 
   vec_free(stack);
 }
 
-fn sy_comments(f: SyFold*, fi: FileIndex*) {
-  var ts: TokenList* = fi->toks;
-  var run_a: int64 = -1;
-  var run_b: int64 = -2;
-  var i: int64 = 0;
+fn fold_add_comments(folds: FoldTable*, file: FileIndex*) {
+  var tokens: TokenList* = file->toks;
+  var run_start: int64 = -1;
+  var run_end: int64 = -2;
+  var index: int64 = 0;
 
-  while (i < ts->count) {
-    var t: Token* = &ts->items[i];
-    i = i + 1;
-    if (t->kind != TOKEN_BLOCK_COMMENT && t->kind != TOKEN_LINE_COMMENT) {
+  while (index < tokens->count) {
+    var token: Token* = &tokens->items[index];
+    index = index + 1;
+    if (token->kind != TOKEN_BLOCK_COMMENT && token->kind != TOKEN_LINE_COMMENT) {
       continue;
     }
 
-    var line: int64 = line_of(&fi->lines, t->start);
-    if (t->kind == TOKEN_BLOCK_COMMENT) {
-      var last: int64 = line_of(&fi->lines, t->start + t->len - 1);
-      sy_fold_add(f, line, last, SY_FOLD_COMMENT);
-    } else if (sy_first_on_line(fi, line, t->start)) {
-      if (line != run_b + 1) {
-        sy_fold_add(f, run_a, run_b, SY_FOLD_COMMENT);
-        run_a = line;
+    var line: int64 = line_of(&file->lines, token->start);
+    if (token->kind == TOKEN_BLOCK_COMMENT) {
+      var last_line: int64 = line_of(&file->lines, token->start + token->len - 1);
+      fold_add(folds, line, last_line, FOLD_KIND_COMMENT);
+    } else if (fold_first_on_line(file, line, token->start)) {
+      if (line != run_end + 1) {
+        fold_add(folds, run_start, run_end, FOLD_KIND_COMMENT);
+        run_start = line;
       }
 
-      run_b = line;
+      run_end = line;
     }
   }
 
-  sy_fold_add(f, run_a, run_b, SY_FOLD_COMMENT);
+  fold_add(folds, run_start, run_end, FOLD_KIND_COMMENT);
 }
 
-// the index of the last token that starts at or before off
-fn sy_tok_at(ts: TokenList*, off: int64) -> int64 {
-  var lo: int64 = 0;
-  var hi: int64 = ts->count - 1;
-  while (lo < hi) {
-    var mid: int64 = (lo + hi + 1) / 2;
-    if (ts->items[mid].start <= off) {
-      lo = mid;
+fn fold_token_at(tokens: TokenList*, offset: int64) -> int64 {
+  var low: int64 = 0;
+  var high: int64 = tokens->count - 1;
+  while (low < high) {
+    var middle: int64 = (low + high + 1) / 2;
+    if (tokens->items[middle].start <= offset) {
+      low = middle;
     } else {
-      hi = mid - 1;
+      high = middle - 1;
     }
   }
 
-  return lo;
+  return low;
 }
 
-fn sy_import_line(fi: FileIndex*, im: Import*) -> int64 {
-  var ts: TokenList* = fi->toks;
-  var at: int64 = sy_tok_at(ts, im->str_start);
-  var stop: int64 = at - 2 * im->names->len - 8;
-  var j: int64 = at;
-  while (j >= 0 && j >= stop) {
-    var t: Token* = &ts->items[j];
-    if (t->kind == TOKEN_IDENTIFIER && str_equal(token_text(fi->text, t), "import")) {
-      return line_of(&fi->lines, t->start);
+fn fold_import_line(file: FileIndex*, import_entry: Import*) -> int64 {
+  var tokens: TokenList* = file->toks;
+  var path_index: int64 = fold_token_at(tokens, import_entry->str_start);
+  var lowest: int64 = path_index - 2 * import_entry->names->len - 8;
+  var index: int64 = path_index;
+  while (index >= 0 && index >= lowest) {
+    var token: Token* = &tokens->items[index];
+    if (token->kind == TOKEN_IDENTIFIER && str_equal(token_text(file->text, token), "import")) {
+      return line_of(&file->lines, token->start);
     }
 
-    j = j - 1;
+    index = index - 1;
   }
 
-  return line_of(&fi->lines, im->str_start);
+  return line_of(&file->lines, import_entry->str_start);
 }
 
-fn sy_imports(f: SyFold*, fi: FileIndex*) {
-  var run_a: int64 = -1;
-  var run_b: int64 = -1;
-  var i: int64 = 0;
+fn fold_add_imports(folds: FoldTable*, file: FileIndex*) {
+  var run_start: int64 = -1;
+  var run_end: int64 = -1;
+  var index: int64 = 0;
 
-  while (i < fi->imports->len) {
-    var im: Import* = (Import*)vec_get(fi->imports, i);
-    i = i + 1;
-    if (im->str_end <= im->str_start) {
+  while (index < file->imports->len) {
+    var import_entry: Import* = (Import*)vec_get(file->imports, index);
+    index = index + 1;
+    if (import_entry->str_end <= import_entry->str_start) {
       continue;
     }
 
-    var a: int64 = sy_import_line(fi, im);
-    var b: int64 = line_of(&fi->lines, im->str_end - 1);
-    if (run_a < 0 || a > run_b + 1) {
-      sy_fold_add(f, run_a, run_b, SY_FOLD_IMPORTS);
-      run_a = a;
-      run_b = b;
-    } else if (b > run_b) {
-      run_b = b;
+    var first_line: int64 = fold_import_line(file, import_entry);
+    var last_line: int64 = line_of(&file->lines, import_entry->str_end - 1);
+    if (run_start < 0 || first_line > run_end + 1) {
+      fold_add(folds, run_start, run_end, FOLD_KIND_IMPORTS);
+      run_start = first_line;
+      run_end = last_line;
+    } else if (last_line > run_end) {
+      run_end = last_line;
     }
   }
 
-  sy_fold_add(f, run_a, run_b, SY_FOLD_IMPORTS);
+  fold_add(folds, run_start, run_end, FOLD_KIND_IMPORTS);
 }
 
-fn sy_fold_write(w: JW*, f: SyFold*) {
-  jw_arr(w);
-  var i: int64 = 0;
-  while (i < f->n) {
-    if (f->last[i] > i) {
-      jw_obj(w);
-      jw_kint(w, "startLine", i);
-      jw_kint(w, "endLine", f->last[i]);
+fn fold_write(writer: JW*, folds: FoldTable*) {
+  jw_arr(writer);
+  var line: int64 = 0;
+  while (line < folds->line_count) {
+    if (folds->last_lines[line] > line) {
+      jw_obj(writer);
+      jw_kint(writer, "startLine", line);
+      jw_kint(writer, "endLine", folds->last_lines[line]);
 
-      if (f->kind[i] == (uint8)SY_FOLD_COMMENT) {
-        jw_kstr(w, "kind", "comment");
-      } else if (f->kind[i] == (uint8)SY_FOLD_IMPORTS) {
-        jw_kstr(w, "kind", "imports");
+      if (folds->kinds[line] == (uint8)FOLD_KIND_COMMENT) {
+        jw_kstr(writer, "kind", "comment");
+      } else if (folds->kinds[line] == (uint8)FOLD_KIND_IMPORTS) {
+        jw_kstr(writer, "kind", "imports");
       }
 
-      jw_end_obj(w);
+      jw_end_obj(writer);
     }
 
-    i = i + 1;
+    line = line + 1;
   }
 
-  jw_end_arr(w);
+  jw_end_arr(writer);
 }
 
 export fn feat_folding_range(params: JNode*, out: Buf*) -> bool {
-  var fi: FileIndex* = ft_file(params);
-  if (fi == 0) {
+  var file: FileIndex* = ft_file(params);
+  if (file == 0) {
     buf_str(out, "null");
     return true;
   }
 
-  var f: SyFold;
-  f.n = fi->lines.n;
-  f.last = (int64*)must_alloc(f.n * 8);
-  f.kind = (uint8*)calloc(f.n, 1);
-  defer free(f.last);
-  defer free(f.kind);
+  var folds: FoldTable;
+  folds.line_count = file->lines.n;
+  folds.last_lines = (int64*)must_alloc(folds.line_count * 8);
+  folds.kinds = (uint8*)calloc(folds.line_count, 1);
+  defer free(folds.last_lines);
+  defer free(folds.kinds);
 
-  var i: int64 = 0;
-  while (i < f.n) {
-    f.last[i] = -1;
-    i = i + 1;
+  var line: int64 = 0;
+  while (line < folds.line_count) {
+    folds.last_lines[line] = -1;
+    line = line + 1;
   }
 
-  sy_pairs(&f, fi);
-  sy_comments(&f, fi);
-  sy_imports(&f, fi);
+  fold_add_pairs(&folds, file);
+  fold_add_comments(&folds, file);
+  fold_add_imports(&folds, file);
 
-  var w: JW = jw_new(out);
-  sy_fold_write(&w, &f);
+  var writer: JW = jw_new(out);
+  fold_write(&writer, &folds);
   return true;
 }
