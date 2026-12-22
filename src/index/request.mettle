@@ -1,6 +1,8 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
+
 import "mlsp/index/model";
 import "mlsp/index/store";
 
@@ -9,6 +11,8 @@ export const RESOLVE_VALUE = 1;
 export const RESOLVE_TYPE = 2;
 export const RESOLVE_MODULE = 3;
 export const RESOLVE_FUNCTION = 4;
+
+// stops at 20 hops so names that point at each other cant loop forever
 export const RESOLVE_DEPTH_LIMIT = 80;
 export const RESOLVE_HOP_COST = 4;
 
@@ -101,6 +105,7 @@ export fn resolver_set_value(result: ResolveResult*, text: string, scope_file: F
   result->kind = RESOLVE_VALUE;
   result->text = text;
   result->scope_file = scope_file;
+
   if (scope_file == 0) {
     result->scope_file = root_file;
   }

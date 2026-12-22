@@ -1,7 +1,9 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/syntax/lex";
+
 import "mlsp/index/model";
 
 struct ScopeFrame {
@@ -212,6 +214,7 @@ fn new_decl(parser: Parser*, kind: int32, item_start: int64) -> Declaration* {
   decl->params = vec_new();
   decl->locals = vec_new();
   decl->generics = vec_new();
+
   return decl;
 }
 
@@ -395,7 +398,8 @@ fn expression_end(parser: Parser*, start: int64, span: int64) -> int64 {
     }
 
     if (pos > start && depth == 0 && breaks_line(parser, pos) &&
-        !(byte == '.' || is_punctuation_pair(parser, pos, '-', '>') || is_word(parser, pos, "else"))) {
+        !(byte == '.' || is_punctuation_pair(parser, pos, '-', '>') ||
+          is_word(parser, pos, "else"))) {
       return pos;
     }
 
@@ -564,6 +568,7 @@ fn parse_param(
 ) -> int64 {
   var param: Declaration* = new_decl(parser, KIND_PARAMETER, pos);
   set_name(parser, param, pos);
+
   param->parent = fn_decl;
   param->visible_start = open_offset;
 
@@ -578,6 +583,7 @@ fn parse_param(
   param->signature = text_between(parser, pos, after);
   param->end = end_at(parser, after - 1);
   vec_push(out, (rawptr)param);
+
   return after;
 }
 
@@ -723,6 +729,7 @@ fn close_frame(parser: Parser*, pos: int64) -> bool {
   parser->frame_count = parser->frame_count - 1;
   close_open_decls(parser, parser->frames[parser->frame_count].base, end_at(parser, pos));
   parser->paren_depth = parser->frames[parser->frame_count].paren_depth;
+
   return parser->frame_count == 0;
 }
 
@@ -790,8 +797,10 @@ fn bind_local(
 ) -> Declaration* {
   var decl: Declaration* = new_decl(parser, kind, item_start);
   set_name(parser, decl, name_pos);
+
   decl->parent = fn_decl;
   vec_push(fn_decl->locals, (rawptr)decl);
+
   return decl;
 }
 
@@ -845,7 +854,8 @@ fn parse_case(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
   }
 
   if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after) != '(' ||
-      kind_at(parser, after + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after + 2) != ')' ||
+      kind_at(parser, after + 1) != TOKEN_IDENTIFIER ||
+      punctuation_byte(parser, after + 2) != ')' ||
       punctuation_byte(parser, after + 3) != ':') {
     return pos + 1;
   }
@@ -879,6 +889,7 @@ fn parse_lambda(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
 
   vec_clear(parser->tmp);
   var after_params: int64 = parse_params(parser, after, fn_decl, parser->tmp);
+
   var index: int64 = 0;
   while (index < parser->tmp->len) {
     var decl: Declaration* = (Declaration*)vec_get(parser->tmp, index);
@@ -1042,6 +1053,7 @@ fn parse_field(parser: Parser*, item_start: int64, pos: int64, struct_decl: Decl
   var field: Declaration* = new_decl(parser, KIND_FIELD, item_start);
   set_name(parser, field, pos);
   field->parent = struct_decl;
+
   var after: int64 = parse_decl_type(parser, field, pos, pos + 1);
   if (punctuation_byte(parser, after) == '=') {
     after = expression_end(parser, after + 1, parser->count);
@@ -1379,6 +1391,7 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
   import_entry->str_start = start_at(parser, pos);
   import_entry->str_end = end_at(parser, pos);
   var path_end: int64 = import_entry->str_end - 1;
+
   if ((token_at(parser, pos)->flags & FLAG_UNTERMINATED) != 0) {
     path_end = import_entry->str_end;
   }
@@ -1581,6 +1594,7 @@ export fn index_parse(path: string, text: string, generation: int64) -> FileInde
 
   parser.open = vec_new();
   parser.tmp = vec_new();
+
   var pos: int64 = 0;
   while (pos < parser.count) {
     var next_pos: int64 = parse_item(&parser, pos);
@@ -1597,5 +1611,6 @@ export fn index_parse(path: string, text: string, generation: int64) -> FileInde
   free(parser.pending);
   vec_free(parser.open);
   vec_free(parser.tmp);
+
   return file;
 }

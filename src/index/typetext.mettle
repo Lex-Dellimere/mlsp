@@ -1,5 +1,6 @@
 import "mfmt/base/text";
 import "mfmt/base/vec";
+
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";
@@ -337,6 +338,7 @@ export fn resolver_unify_types(
   depth: int64
 ) {
   var parameter_type: string = strip_qualifier(parameter_text);
+
   var arg_type: string = strip_qualifier(arg_text);
   if (depth > 6 || str_length(arg_type) == 0) {
     return;

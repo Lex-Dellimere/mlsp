@@ -1,12 +1,13 @@
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/syntax/lex";
+
+import "mlsp/index/expression";
 import "mlsp/index/model";
 import "mlsp/index/request";
+import "mlsp/index/scope";
 import "mlsp/index/tokens";
 import "mlsp/index/typetext";
-import "mlsp/index/scope";
-import "mlsp/index/expression";
 
 export fn resolve_token_at(file: FileIndex*, offset: int64) -> int64 {
   return resolver_identifier_at(file, offset);
@@ -41,6 +42,7 @@ export fn resolve_type_of(
   var result: ResolveResult;
   var result_file: FileIndex* = file;
   resolver_evaluate_expression(file, first_token, end_token, &result);
+
   if (result.kind == RESOLVE_VALUE) {
     buf_str(out, result.text);
     result_file = result.scope_file;
@@ -101,6 +103,7 @@ fn decl_at_token(file: FileIndex*, token: int64) -> Declaration* {
 export fn resolve_declaration_at(file: FileIndex*, offset: int64) -> Declaration* {
   var token: int64 = resolve_token_at(file, offset);
   var decl: Declaration* = 0;
+
   if (token >= 0) {
     resolver_begin_request(file, offset);
     decl = decl_at_token(file, token);
@@ -113,6 +116,7 @@ export fn resolve_declaration_at(file: FileIndex*, offset: int64) -> Declaration
 fn dot_before_offset(file: FileIndex*, offset: int64) -> int64 {
   var token: int64 = resolve_token_at(file, offset);
   var dot: int64 = resolver_token_floor(file, offset - 1);
+
   if (token >= 0) {
     dot = resolver_previous_token(file, token);
   } else if (dot >= 0 && token_is_comment(&file->tokens->items[dot])) {
@@ -211,6 +215,7 @@ export fn resolve_members(file: FileIndex*, offset: int64, out: Vec*) {
   resolver_begin_request(file, offset);
   var dot: int64 = dot_before_offset(file, offset);
   var start: int64 = -1;
+
   if (dot >= 0) {
     resolver_seen_from = resolver_token_start(file, dot);
     start = resolver_chain_start(file, dot);
@@ -285,6 +290,7 @@ fn push_imports(file: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*, level: in
     var import_info: Import* = (Import*)vec_get(file->imports, import_index);
     var module: FileIndex* = 0;
     var name_index: int64 = 0;
+
     if (str_length(import_info->alias) == 0) {
       module = resolver_file_for_path(import_info->resolved);
     }
@@ -322,6 +328,7 @@ export fn resolve_visible(file: FileIndex*, offset: int64, out: Vec*) {
   var function_decl: Declaration* = resolver_function_at(file, offset);
   push_locals(file, offset, out);
   push_generics(function_decl, offset, out);
+
   if (function_decl != 0) {
     push_generics(function_decl->parent, offset, out);
   }
@@ -330,6 +337,7 @@ export fn resolve_visible(file: FileIndex*, offset: int64, out: Vec*) {
   push_file_decls(file, out, false);
 
   resolver_program_files();
+
   var seen: Vec* = vec_new();
   var listed: Vec* = vec_new();
   var index: int64 = 0;
@@ -365,6 +373,7 @@ export fn resolve_call_at(file: FileIndex*, offset: int64, arg_index: int64*) ->
   }
 
   resolver_begin_request(file, offset);
+
   var decl: Declaration* = 0;
   var start_token: int64 = resolver_token_floor(file, offset - 1);
   var attempts: int64 = 0;

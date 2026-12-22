@@ -1,8 +1,10 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/base/lines";
 import "mfmt/syntax/lex";
+
+import "mlsp/base/lines";
 
 export const KIND_FUNCTION = 1;
 export const KIND_EXTERN_FUNCTION = 2;
@@ -24,6 +26,7 @@ export const KIND_EXTERN_VARIABLE = 17;
 export const KIND_PARAMETER = 18;
 export const KIND_LOCAL = 19;
 
+// all the strings point into the file text so dont free them
 export struct Declaration {
   kind: int32;
   exported: bool;
@@ -90,6 +93,7 @@ export fn file_index_new(path: string, text: string, generation: int64) -> FileI
   file->imports = vec_new();
   file->names = map_new(64);
   file->all = vec_new();
+
   return file;
 }
 
@@ -120,6 +124,7 @@ export fn import_new(file: FileIndex*) -> Import* {
   import_entry->resolved = str_copy("");
   import_entry->names = vec_new();
   vec_push(file->imports, (rawptr)import_entry);
+
   return import_entry;
 }
 
@@ -156,10 +161,13 @@ export fn file_index_free(file: FileIndex*) {
   vec_free(file->declarations);
   vec_free(file->functions);
   map_free(file->names);
+
   token_list_free(file->tokens);
   lines_free(&file->lines);
+
   str_free(file->path);
   str_free(file->text);
+
   free(file);
 }
 

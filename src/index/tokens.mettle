@@ -1,5 +1,6 @@
 import "mfmt/base/text";
 import "mfmt/syntax/lex";
+
 import "mlsp/index/model";
 
 export fn resolver_is_one_of(word: string, list: string) -> bool {
@@ -145,6 +146,7 @@ export fn resolver_matching_bracket(
   limit: int64
 ) -> int64 {
   var depth: int64 = 0;
+
   var current: int64 = start_token;
   while (current != limit) {
     depth = depth + step * resolver_bracket_delta(resolver_punctuation_byte(file, current));

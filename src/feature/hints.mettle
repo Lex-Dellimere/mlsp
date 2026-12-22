@@ -1,11 +1,13 @@
 import "std/arena";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
+import "mfmt/syntax/lex";
+
 import "mlsp/base/lines";
+import "mlsp/check/check";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
-import "mlsp/check/check";
-import "mfmt/syntax/lex";
 
 fn hint_doc(params: JsonNode*) -> Doc* {
   return doc_get(json_get_string(json_get(params, "textDocument"), "uri"));
@@ -122,6 +124,7 @@ fn hint_list_has(list: string, item: string, separator: string) -> bool {
 
     var end: int64 = found + str_length(item);
     var front: bool = found == 0;
+
     if (found >= str_length(separator) &&
         str_equal(str_substring(list, found - str_length(separator), found), separator)) {
       front = true;
@@ -183,6 +186,7 @@ export fn feature_inlay_hint(params: JsonNode*, out: Buf*) -> bool {
   defer buf_free(label);
   var tooltip: Buf* = buf_new(256);
   defer buf_free(tooltip);
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
   var index: int64 = 0;
@@ -220,6 +224,7 @@ fn hint_file_name(path: string) -> string {
   return str_substring_from(path, separator + 1);
 }
 
+// unsaved files get checked through a hidden copy
 fn hint_is_checked_doc(doc: Doc*, file: string) -> bool {
   var checked_name: string = hint_file_name(file);
   return str_equal(hint_file_name(doc->path), checked_name) ||
@@ -251,6 +256,7 @@ fn hint_find_top_level(
   stop: int64
 ) -> int64 {
   var depth: int64 = 0;
+
   var index: int64 = from_token;
   while (index < tokens->code_count) {
     var token: Token* = hint_code_token(tokens, index);
@@ -277,6 +283,7 @@ fn hint_find_top_level(
   return stop;
 }
 
+// -1 when the callee isnt just names and dots
 fn hint_call_start(text: string, tokens: TokenList*, open_index: int64) -> int64 {
   var index: int64 = open_index - 1;
   while (index >= 0 && hint_code_token(tokens, index)->kind == TOKEN_IDENTIFIER) {
@@ -307,6 +314,7 @@ fn hint_short_text(text: string, fallback: string) -> string {
 
 fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bool {
   var source: string = doc_text(doc);
+
   var line: int64 = json_get_int(fix, "line", 0) - 1;
   if (line < 0 || line >= doc->lines.count) {
     return false;
@@ -386,6 +394,7 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
         hint_short_text(target, "the old value"),
         " before assigning"
       );
+
       hint_append_three(new_text, "var ", fix_text, " = ");
       hint_append_three(
         new_text,
@@ -404,14 +413,17 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
   var writer: JsonWriter = json_writer_new(edit);
   json_begin_array(&writer);
   json_begin_object(&writer);
+
   json_write_key(&writer, "range");
   json_begin_object(&writer);
   hint_write_position(&writer, doc, "start", edit_start);
   hint_write_position(&writer, doc, "end", edit_end);
   json_end_object(&writer);
+
   json_field_string(&writer, "newText", buf_view(new_text));
   json_end_object(&writer);
   json_end_array(&writer);
+
   return true;
 }
 
@@ -446,6 +458,7 @@ export fn feature_code_action(params: JsonNode*, out: Buf*) -> bool {
   defer buf_free(edit);
   var title: Buf* = buf_new(64);
   defer buf_free(title);
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
 

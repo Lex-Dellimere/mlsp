@@ -1,15 +1,17 @@
-import "std/mem";
 import "std/arena";
+import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/base/lines";
-import "mlsp/json/json";
 import "mfmt/sys/sys";
-import "mlsp/lsp/rpc";
-import "mlsp/lsp/docs";
-import "mlsp/lsp/config";
+
+import "mlsp/base/lines";
 import "mlsp/check/check";
 import "mlsp/feature/dispatch";
+import "mlsp/json/json";
+import "mlsp/lsp/config";
+import "mlsp/lsp/docs";
+import "mlsp/lsp/rpc";
 
 export const VERSION = "0.1.0";
 
@@ -58,6 +60,7 @@ fn want_utf8(params: JsonNode*) -> bool {
 fn on_initialize(id: JsonNode*, params: JsonNode*) {
   var utf8: bool = want_utf8(params);
   lines_set_utf8(utf8);
+
   var options: JsonNode* = json_get(params, "initializationOptions");
   config_set_compiler(json_get_string(options, "compiler"));
   config_set_stdlib(json_get_string(options, "stdlib"));
@@ -94,6 +97,7 @@ fn on_initialize(id: JsonNode*, params: JsonNode*) {
   json_begin_object(&writer);
   json_write_key(&writer, "capabilities");
   json_begin_object(&writer);
+
   if (utf8) {
     json_field_string(&writer, "positionEncoding", "utf-8");
   } else {
@@ -130,6 +134,7 @@ fn doc_of(params: JsonNode*) -> Doc* {
 
 fn on_did_open(params: JsonNode*) {
   var text_document: JsonNode* = json_get(params, "textDocument");
+
   var doc: Doc* = doc_open(
     json_get_string(text_document, "uri"),
     json_get_string(text_document, "text"),
@@ -160,6 +165,7 @@ fn on_did_change(params: JsonNode*) {
     } else {
       var start: JsonNode* = json_get(range, "start");
       var end: JsonNode* = json_get(range, "end");
+
       doc_edit(
         doc,
         json_get_int(start, "line", 0),
@@ -279,6 +285,7 @@ fn handle(body: string) {
   var id: JsonNode* = json_get(msg, "id");
   var method_name: string = json_get_string(msg, "method");
   var params: JsonNode* = json_get(msg, "params");
+
   if (str_length(method_name) == 0) {
     arena_free(arena);
     return;
@@ -302,6 +309,7 @@ export fn server_run() -> int32 {
   while (!exit_requested) {
     fds[0] = (int32)sys_stdin();
     fds[1] = POLL_IN;
+
     var poll_count: int64 = 1 + check_fds(&fds[0], 1);
     var wait: int64 = check_wait_ms();
     sys_poll(&fds[0], poll_count, wait);

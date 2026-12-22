@@ -1,8 +1,10 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/base/lines";
 import "mfmt/sys/sys";
+
+import "mlsp/base/lines";
 
 export struct Doc {
   uri: string;
@@ -41,6 +43,7 @@ fn hex_digit(code: int32) -> int32 {
   return -1;
 }
 
+// caller frees this
 export fn uri_to_path(uri: string) -> string {
   if (!str_has_prefix(uri, "file://")) {
     return str_copy("");
@@ -74,6 +77,7 @@ export fn uri_to_path(uri: string) -> string {
     } else if (str_length(raw) > 0 && str_char_at(raw, 0) != '/') {
       var unc: string = str_concat("//", raw);
       var unc_path: string = sys_norm_path(unc);
+
       str_free(unc);
       buf_free(buf);
       return unc_path;
@@ -98,6 +102,7 @@ export fn path_to_uri(path: string) -> string {
   var normal: string = sys_norm_path(path);
   var buf: Buf* = buf_new((int64)normal.length + 16);
   buf_str(buf, "file://");
+
   var index: int64 = 0;
   var length: int64 = (int64)normal.length;
 
@@ -131,6 +136,7 @@ export fn path_to_uri(path: string) -> string {
   return uri;
 }
 
+// windows paths dont care about case
 fn path_key(path: string) -> string {
   var key: string = sys_norm_path(path);
   if (sys_is_windows()) {
@@ -158,6 +164,7 @@ export fn doc_by_path(path: string) -> Doc* {
   var key: string = path_key(path);
   var doc: Doc* = (Doc*)map_get(docs_by_path, key);
   str_free(key);
+
   return doc;
 }
 
@@ -175,12 +182,15 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   var doc: Doc* = new Doc;
   doc->uri = str_copy(uri);
   doc->path = uri_to_path(uri);
+
   doc->text = buf_new((int64)text.length + 64);
   buf_str(doc->text, text);
   lines_build(&doc->lines, doc_text(doc));
+
   doc->version = version;
   doc_generation = doc_generation + 1;
   doc->generation = doc_generation;
+
   map_put(docs_by_uri, doc->uri, doc);
   doc->key = path_key(doc->path);
 

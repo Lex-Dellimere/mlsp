@@ -1,11 +1,12 @@
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/syntax/lex";
+
 import "mlsp/index/model";
 import "mlsp/index/request";
+import "mlsp/index/scope";
 import "mlsp/index/tokens";
 import "mlsp/index/typetext";
-import "mlsp/index/scope";
 
 fn evaluate_decl(decl: Declaration*, result: ResolveResult*) {
   var kind: int32 = decl->kind;
@@ -118,6 +119,7 @@ fn evaluate_for_variable(file: FileIndex*, token: int64, result: ResolveResult*)
 fn case_variant(file: FileIndex*, variant_token: int64) -> Declaration* {
   var before: int64 = resolver_previous_token(file, variant_token);
   var decl: Declaration* = 0;
+
   if (resolver_is_member_dot(file, before)) {
     decl = resolver_member_declaration_at(file, before, variant_token);
   } else {
@@ -142,6 +144,7 @@ fn match_subject(file: FileIndex*, case_token: int64, result: ResolveResult*) {
 
   var close_paren: int64 = resolver_previous_token(file, brace);
   var open_paren: int64 = -1;
+
   if (brace >= 0 && resolver_punctuation_byte(file, close_paren) == ')') {
     open_paren = resolver_matching_bracket(file, close_paren, -1, -1);
   }
@@ -154,6 +157,7 @@ fn match_subject(file: FileIndex*, case_token: int64, result: ResolveResult*) {
 fn evaluate_match_binding(file: FileIndex*, token: int64, result: ResolveResult*) {
   var variant_token: int64 = resolver_previous_token(file, resolver_previous_token(file, token));
   var variant: Declaration* = 0;
+
   if (resolver_token_kind(file, variant_token) == TOKEN_IDENTIFIER) {
     variant = case_variant(file, variant_token);
   }
@@ -163,6 +167,7 @@ fn evaluate_match_binding(file: FileIndex*, token: int64, result: ResolveResult*
   }
 
   var bindings: GenericBinding;
+
   var case_token: int64 = variant_token;
   while (case_token >= 0 && !resolver_is_word(file, case_token, "case") &&
          variant_token - case_token < 12) {
@@ -185,6 +190,7 @@ fn evaluate_match_binding(file: FileIndex*, token: int64, result: ResolveResult*
 
 fn argument_end(file: FileIndex*, first: int64, close_paren: int64) -> int64 {
   var depth: int64 = 0;
+
   var token: int64 = first;
   while (token < close_paren) {
     var byte: int32 = resolver_punctuation_byte(file, token);
@@ -270,6 +276,7 @@ fn evaluate_call(
 ) {
   var decl: Declaration* = callee->declaration;
   var bindings: GenericBinding;
+
   resolver_clear_result(next);
 
   if (callee->kind == RESOLVE_VALUE && str_equal(resolver_type_head(callee->text), "fn")) {
@@ -292,6 +299,7 @@ fn evaluate_call(
 fn evaluate_member(receiver: ResolveResult*, name: string, arrow: bool, member: ResolveResult*) {
   var decl: Declaration* = 0;
   var resolved: ResolveResult;
+
   resolver_clear_result(member);
 
   if (receiver->kind == RESOLVE_MODULE) {
@@ -324,6 +332,7 @@ export fn resolver_member_declaration_at(
 
   var receiver: ResolveResult;
   var member: ResolveResult;
+
   resolver_evaluate_chain(file, start, dot, &receiver);
   evaluate_member(&receiver, resolver_token_text(file, token),
       resolver_punctuation_pair(file, dot, '-', '>'), &member);
@@ -333,6 +342,7 @@ export fn resolver_member_declaration_at(
 fn evaluate_number(file: FileIndex*, token: int64, result: ResolveResult*) {
   var word: string = resolver_token_text(file, token);
   var type_name: string = "int32";
+
   var is_hexadecimal: bool = str_has_prefix(word, "0x") || str_has_prefix(word, "0X");
   if (!is_hexadecimal &&
       (str_search_byte(word, '.') >= 0 || str_search_byte(word, 'e') >= 0 ||
@@ -354,6 +364,7 @@ fn evaluate_new(
   var type_start: int64 = resolver_next_token(file, first_token);
   var after_type: int64 = resolver_next_token(file, type_start);
   var last_type_token: int64 = type_start;
+
   if (resolver_token_kind(file, type_start) != TOKEN_IDENTIFIER || type_start >= end_token) {
     return end_token;
   }
@@ -379,6 +390,7 @@ fn evaluate_new(
 fn starts_operand(file: FileIndex*, token: int64) -> bool {
   var kind: int32 = resolver_token_kind(file, token);
   var byte: int32 = resolver_punctuation_byte(file, token);
+
   if (kind == TOKEN_IDENTIFIER) {
     return !resolver_is_control_word(resolver_token_text(file, token));
   }
@@ -433,6 +445,7 @@ fn evaluate_paren(
 ) -> int64 {
   var close_paren: int64 = resolver_matching_bracket(file, first_token, 1, end_token);
   var first: int64 = resolver_next_token(file, first_token);
+
   if (close_paren >= end_token) {
     return end_token;
   }
@@ -461,6 +474,7 @@ fn evaluate_name(
 ) -> int64 {
   var word: string = resolver_token_text(file, first_token);
   var decl: Declaration* = 0;
+
   if (str_equal(word, "new")) {
     return evaluate_new(file, first_token, end_token, result);
   }
@@ -531,6 +545,7 @@ export fn resolver_evaluate_chain(
     var next: ResolveResult;
     var byte: int32 = resolver_punctuation_byte(file, position);
     var element_end: int64 = position;
+
     if (byte == '(' || byte == '[') {
       element_end = resolver_matching_bracket(file, position, 1, end_token);
     }
@@ -567,6 +582,7 @@ export fn resolver_evaluate_chain(
 fn ends_operand(file: FileIndex*, token: int64) -> bool {
   var kind: int32 = resolver_token_kind(file, token);
   var byte: int32 = resolver_punctuation_byte(file, token);
+
   if (kind == TOKEN_IDENTIFIER) {
     return !resolver_is_control_word(resolver_token_text(file, token));
   }
@@ -611,6 +627,7 @@ fn find_operator(file: FileIndex*, first_token: int64, end_token: int64) -> int6
   while (token < end_token) {
     var byte: int32 = resolver_punctuation_byte(file, token);
     var generic_close: int64 = -1;
+
     depth = depth + resolver_bracket_delta(byte);
     if (depth < 0) {
       depth = 0;
@@ -698,6 +715,7 @@ export fn resolver_evaluate_expression(
 fn assignment_type(file: FileIndex*, start: int64, equals: int64, result: ResolveResult*) {
   var owner: Declaration* = resolver_initializer_owner(file, start);
   var chain_first: int64 = -1;
+
   if (owner != 0 && str_length(owner->type_text) > 0) {
     resolver_set_value(result, owner->type_text, owner->file);
   } else if (owner == 0) {
@@ -749,6 +767,7 @@ export fn resolver_evaluate_label(file: FileIndex*, token: int64, member: Resolv
   var brace: int64 = -1;
   var outer: ResolveResult;
   var resolved: ResolveResult;
+
   resolver_clear_result(member);
 
   if (resolver_is_literal_label(file, token)) {
@@ -769,6 +788,7 @@ fn literal_type(file: FileIndex*, start: int64, result: ResolveResult*) {
   var before: int64 = resolver_previous_token(file, start);
   var byte: int32 = resolver_punctuation_byte(file, before);
   var fn_decl: Declaration* = resolver_function_at(file, resolver_token_start(file, start));
+
   resolver_clear_result(result);
 
   if (resolver_depth_used > RESOLVE_DEPTH_LIMIT) {
@@ -813,8 +833,10 @@ export fn resolver_find_callee(
   var before: int64 = resolver_previous_token(file, callee_token);
   var generic_close: int64 = resolver_previous_token(file, open_paren);
   var start: int64 = -1;
+
   var receiver: ResolveResult;
   var decl: Declaration* = 0;
+
   resolver_clear_result(callee);
 
   if (resolver_token_kind(file, callee_token) != TOKEN_IDENTIFIER ||

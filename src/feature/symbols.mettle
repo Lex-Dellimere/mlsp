@@ -1,15 +1,18 @@
-import "std/mem";
 import "std/conv";
+import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/base/lines";
-import "mlsp/json/json";
 import "mfmt/syntax/lex";
+
+import "mlsp/base/lines";
+import "mlsp/feature/common";
 import "mlsp/index/model";
 import "mlsp/index/store";
-import "mlsp/feature/common";
+import "mlsp/json/json";
 
 const SYMBOL_MAX_HITS = 200;
+
 const FOLD_KIND_COMMENT = 1;
 const FOLD_KIND_IMPORTS = 2;
 
@@ -128,6 +131,7 @@ fn symbol_write(writer: JsonWriter*, tmp: Buf*, file: FileIndex*, decl: Declarat
   if (decl->children != 0 && decl->children->len > 0) {
     json_write_key(writer, "children");
     json_begin_array(writer);
+
     var index: int64 = 0;
     while (index < decl->children->len) {
       symbol_write(writer, tmp, file, (Declaration*)vec_get(decl->children, index));
@@ -149,6 +153,7 @@ export fn feature_document_symbol(params: JsonNode*, out: Buf*) -> bool {
 
   var tmp: Buf* = buf_new(256);
   defer buf_free(tmp);
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
   var index: int64 = 0;
@@ -208,6 +213,7 @@ fn symbol_write_hit(
   json_field_int(writer, "kind", lsp_symbol_kind(decl->kind));
   json_write_key(writer, "location");
   write_location(writer, file, range.start, range.end);
+
   if (parent != 0) {
     json_field_string(writer, "containerName", parent->name);
   }
@@ -249,12 +255,14 @@ fn symbol_write_file_hits(
 
 export fn feature_workspace_symbol(params: JsonNode*, out: Buf*) -> bool {
   var query: string = json_get_string(params, "query");
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
 
   if (str_length(query) > 0) {
     var tmp: Buf* = buf_new(256);
     defer buf_free(tmp);
+
     var paths: Vec* = vec_new();
     index_workspace(paths);
     var count: int64 = 0;
@@ -300,6 +308,7 @@ fn fold_first_on_line(file: FileIndex*, line: int64, offset: int64) -> bool {
   return true;
 }
 
+// 0 is braces, 1 is brackets, 2 is parens, negative is anything else
 fn fold_pair_kind(byte: int32) -> int32 {
   if (byte == '{' || byte == '}') {
     return 0;
@@ -316,6 +325,7 @@ fn fold_pair_kind(byte: int32) -> int32 {
   return -1;
 }
 
+// openers are stored as line * 4 + kind
 fn fold_close_pair(
   folds: FoldTable*,
   file: FileIndex*,
@@ -326,6 +336,7 @@ fn fold_close_pair(
 ) {
   var line: int64 = line_of(&file->lines, token->start);
   var last_line: int64 = line;
+
   if (fold_first_on_line(file, line, token->start)) {
     last_line = line - 1;
   }
@@ -448,6 +459,7 @@ fn fold_add_imports(folds: FoldTable*, file: FileIndex*) {
 
     var first_line: int64 = fold_import_line(file, import_entry);
     var last_line: int64 = line_of(&file->lines, import_entry->str_end - 1);
+
     if (run_start < 0 || first_line > run_end + 1) {
       fold_add(folds, run_start, run_end, FOLD_KIND_IMPORTS);
       run_start = first_line;
@@ -495,6 +507,7 @@ export fn feature_folding_range(params: JsonNode*, out: Buf*) -> bool {
   folds.line_count = file->lines.count;
   folds.last_lines = (int64*)must_alloc(folds.line_count * 8);
   folds.kinds = (uint8*)calloc(folds.line_count, 1);
+
   defer free(folds.last_lines);
   defer free(folds.kinds);
 

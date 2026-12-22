@@ -1,6 +1,7 @@
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/sys/sys";
+
 import "mlsp/index/model";
 import "mlsp/index/request";
 import "mlsp/index/tokens";
@@ -146,6 +147,7 @@ export fn resolver_resolve_type(scope_file: FileIndex*, text: string, resolved: 
 
     var bindings: GenericBinding;
     resolver_bind_generics(&bindings, decl, resolver_generic_arguments(resolved->text));
+
     var joined: string = resolver_arena_concat(
       resolver_substitute(&bindings, decl->type_text),
       resolver_type_suffix(resolved->text)
@@ -177,6 +179,7 @@ fn last_decl_before(decls: Vec*, offset: int64, by_body: bool) -> int64 {
     var middle: int64 = (low + high) / 2;
     var decl: Declaration* = (Declaration*)vec_get(decls, middle);
     var key: int64 = decl->start;
+
     if (by_body) {
       key = decl->body_start;
     }

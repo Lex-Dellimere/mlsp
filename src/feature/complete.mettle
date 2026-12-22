@@ -1,18 +1,21 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/base/lines";
+import "mfmt/syntax/lex";
 import "mfmt/sys/sys";
+
+import "mlsp/base/lines";
+import "mlsp/feature/common";
+import "mlsp/index/model";
+import "mlsp/index/resolve";
+import "mlsp/index/store";
 import "mlsp/json/json";
 import "mlsp/lsp/config";
-import "mfmt/syntax/lex";
-import "mlsp/index/model";
-import "mlsp/index/store";
-import "mlsp/index/resolve";
-import "mlsp/feature/common";
 
 const COMPLETION_MAX_ITEMS = 500;
 const COMPLETION_DETAIL_MAX = 120;
+
 const COMPLETION_KIND_KEYWORD = 14;
 const COMPLETION_KIND_FILE = 17;
 const COMPLETION_KIND_FOLDER = 19;
@@ -58,6 +61,7 @@ fn completion_squash_spaces(buf: Buf*, text: string) {
   }
 }
 
+// counts characters so a wide one never gets cut in half
 fn completion_cut(text: string, max: int64) -> string {
   var end: int64 = 0;
   var char_count: int64 = 0;
@@ -94,6 +98,7 @@ fn completion_add(output: CompletionOutput*, label: string, kind: int64, signatu
   json_end_object(output->writer);
 }
 
+// takes over label and frees it when the request ends
 fn completion_add_owned(output: CompletionOutput*, label: string, kind: int64) {
   vec_push(output->owned_labels, (rawptr)label.chars);
   completion_add(output, label, kind, "");
@@ -104,6 +109,7 @@ fn completion_add_decls(output: CompletionOutput*, decls: Vec*, by_method_name: 
   while (index < decls->len) {
     var decl: Declaration* = (Declaration*)vec_get(decls, index);
     var label: string = decl->name;
+
     if (by_method_name && str_length(decl->method_name) > 0 &&
         (decl->kind == KIND_FUNCTION || decl->kind == KIND_EXTERN_FUNCTION)) {
       label = decl->method_name;
@@ -237,6 +243,7 @@ fn completion_is_return_arrow(file: FileIndex*, arrow: int64) -> bool {
 fn completion_find_context(file: FileIndex*, offset: int64, context: CompletionContext*) {
   var tokens: TokenList* = file->tokens;
   var current: int64 = completion_token_before(tokens, offset);
+
   context->mode = COMPLETION_NAMES;
   context->offset = offset;
   context->dot_index = -1;
@@ -334,6 +341,7 @@ fn completion_sort_names(names: Vec*, kinds: Vec*) {
   }
 }
 
+// the compiler adds .linux or .windows itself
 fn completion_drop_platform(name: string) -> string {
   var dot: int64 = str_search_last_byte(name, '.');
   var extension: string = str_substring_from(name, dot);
@@ -366,6 +374,7 @@ fn completion_scan_folder(output: CompletionOutput*, path: string, is_std: bool)
   var names: Vec* = vec_new();
   var kinds: Vec* = vec_new();
   var index: int64 = 0;
+
   if (sys_list_dir(path, names, kinds)) {
     completion_sort_names(names, kinds);
   }
@@ -410,6 +419,7 @@ fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative
     var name: string = str_strip(str_substring(line, 0, equals));
     var value: string = str_strip(str_substring_from(line, equals + 1));
     var slash: int64 = str_search_byte(relative, '/');
+
     start = end + 1;
     if (equals < 1 || str_char_at(line, 0) == '#' || str_length(value) == 0) {
       continue;
@@ -429,6 +439,7 @@ fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative
   buf_free(src);
 }
 
+// every folder up to the root can have a mettle.deps
 fn completion_add_deps(output: CompletionOutput*, path: string, relative: string) {
   var real_path: string = sys_realpath(path);
   if (str_length(real_path) == 0) {
@@ -438,11 +449,13 @@ fn completion_add_deps(output: CompletionOutput*, path: string, relative: string
 
   var folder: string = completion_folder_of(real_path);
   var current: string = folder;
+
   var has_parent: bool = true;
   while (has_parent) {
     completion_read_deps_file(output, current, relative);
     var slash: int64 = str_search_last_byte(current, '/');
     has_parent = slash > 0 && !(slash == 2 && str_char_at(current, 1) == ':');
+
     if (has_parent) {
       current = str_substring(current, 0, slash);
     }
@@ -452,6 +465,7 @@ fn completion_add_deps(output: CompletionOutput*, path: string, relative: string
   str_free(folder);
 }
 
+// same order the compiler looks in
 fn completion_add_imports(
   file: FileIndex*,
   context: CompletionContext*,
@@ -462,6 +476,7 @@ fn completion_add_imports(
   var relative: string = str_substring(typed, 0, folder_end);
   var paths: Vec* = config_import_paths();
   var index: int64 = 0;
+
   output->prefix = str_substring_from(typed, folder_end);
 
   if (sys_is_abs(relative)) {
@@ -520,6 +535,7 @@ export fn feature_completion(params: JsonNode*, out: Buf*) -> bool {
   var offset: int64 = request_offset(file, params);
   var context: CompletionContext;
   completion_find_context(file, offset, &context);
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
 
@@ -550,6 +566,7 @@ export fn feature_completion(params: JsonNode*, out: Buf*) -> bool {
 
 fn completion_utf16_units(text: string, end: int64) -> int64 {
   var units: int64 = 0;
+
   var index: int64 = 0;
   while (index < end && index < str_length(text)) {
     var len: int64 = utf8_len_at(text, index);
@@ -580,9 +597,11 @@ fn completion_write_parameter(
   json_write_int(writer, completion_utf16_units(label, start + str_length(text)));
   json_end_array(writer);
   json_end_object(writer);
+
   return start + str_length(text);
 }
 
+// a variant takes its payload as the one parameter
 fn completion_write_parameters(
   writer: JsonWriter*,
   decl: Declaration*,
@@ -616,6 +635,7 @@ export fn feature_signature_help(params: JsonNode*, out: Buf*) -> bool {
   var file: FileIndex* = request_file(params);
   var arg: int64 = 0;
   var decl: Declaration* = 0;
+
   if (file != 0) {
     decl = resolve_call_at(file, request_offset(file, params), &arg);
   }
@@ -628,6 +648,7 @@ export fn feature_signature_help(params: JsonNode*, out: Buf*) -> bool {
   var label: Buf* = buf_new(256);
   var tmp: Buf* = buf_new(128);
   var writer: JsonWriter = json_writer_new(out);
+
   completion_squash_spaces(label, decl->signature);
 
   json_begin_object(&writer);

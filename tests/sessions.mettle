@@ -1,10 +1,12 @@
-import "std/mem";
 import "std/arena";
+import "std/mem";
 import "std/process";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
-import "mlsp/json/json";
 import "mfmt/sys/sys";
+
+import "mlsp/json/json";
 
 struct Session {
   proc: Proc;
@@ -79,6 +81,7 @@ fn next_message(session: Session*, timeout_ms: int64) -> string {
       var start: int64 = header_end + 4;
       if (session->input->len - start >= len) {
         var msg: string = str_copy(str_substring(all, start, start + len));
+
         var rest: int64 = session->input->len - start - len;
         memmove(session->input->data, &session->input->data[start + len], rest);
         session->input->len = rest;
@@ -180,6 +183,7 @@ fn wait_diagnostics(session: Session*, count: int64) -> bool {
   }
 
   var ok: bool = session->diagnostics->len >= count;
+
   var index: int64 = 0;
   while (index < session->diagnostics->len && index < count) {
     var box: string* = (string*)vec_get(session->diagnostics, index);
@@ -198,6 +202,7 @@ fn wait_diagnostics(session: Session*, count: int64) -> bool {
   return ok;
 }
 
+// wine shows the root folder as drive Z
 fn expand_fix(text: string, fixtures: string, wine: bool) -> Buf* {
   if (!wine) {
     return replace_all(text, "$FIX", fixtures);
@@ -207,6 +212,7 @@ fn expand_fix(text: string, fixtures: string, wine: bool) -> Buf* {
   var uri: string = str_concat("file:///", drive);
   var first: Buf* = replace_all(text, "file://$FIX", uri);
   var second: Buf* = replace_all(buf_view(first), "$FIX", drive);
+
   buf_free(first);
   str_free(uri);
   str_free(drive);
@@ -232,10 +238,12 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
 
   var script: Buf* = expand_fix(buf_view(raw), fixtures, wine);
   defer buf_free(script);
+
   buf_free(raw);
 
   var argv: string[1];
   argv[0] = server;
+
   var wine_argv: string[2];
   wine_argv[0] = "wine";
   wine_argv[1] = server;
@@ -256,6 +264,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
   session.output = buf_new(65536);
   session.diagnostics = vec_new();
   session.fixtures = fixtures;
+
   if (wine) {
     session.fixtures = str_concat("/Z:", fixtures);
   }
@@ -291,6 +300,7 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
       say(line);
       say("\n");
       ok = false;
+
       break;
     }
 
@@ -351,12 +361,14 @@ fn run_session(server: string, root: string, name: string, bless: bool) -> bool 
 
   if (!str_equal(buf_view(want), buf_view(session.output))) {
     show_difference(buf_view(want), buf_view(session.output));
+
     var actual_path: Buf* = buf_new(256);
     buf_str(actual_path, buf_view(expected_path));
     buf_str(actual_path, ".actual");
     sys_write_file(buf_view(actual_path), buf_view(session.output));
     buf_free(actual_path);
     buf_free(expected_path);
+
     return false;
   }
 
@@ -372,6 +384,7 @@ fn show_difference(want: string, got: string) {
   while (true) {
     var want_end: int64 = str_search_from(want, "\n", want_start);
     var got_end: int64 = str_search_from(got, "\n", got_start);
+
     if (want_end < 0) {
       want_end = str_length(want);
     }
@@ -414,6 +427,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   }
 
   var server: string = sys_realpath(arg(argv, 1));
+
   var root: string = sys_getenv("MBUILD_ROOT");
   if (str_length(root) == 0) {
     root = sys_cwd();
@@ -452,6 +466,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   }
 
   var failed: int64 = 0;
+
   var name_index: int64 = 0;
   while (name_index < names->len) {
     var name: string = *(string*)vec_get(names, name_index);

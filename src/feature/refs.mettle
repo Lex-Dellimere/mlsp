@@ -1,16 +1,18 @@
-import "std/mem";
 import "std/conv";
+import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
+import "mfmt/syntax/lex";
+import "mfmt/sys/sys";
+
+import "mlsp/feature/common";
+import "mlsp/index/model";
+import "mlsp/index/resolve";
+import "mlsp/index/store";
 import "mlsp/json/json";
 import "mlsp/lsp/config";
 import "mlsp/lsp/docs";
-import "mfmt/syntax/lex";
-import "mlsp/index/model";
-import "mlsp/index/store";
-import "mlsp/index/resolve";
-import "mlsp/feature/common";
-import "mfmt/sys/sys";
 
 struct ReferenceJob {
   path: string;
@@ -38,12 +40,15 @@ fn reference_job_new(decl: Declaration*) -> ReferenceJob* {
   job->name = str_copy(decl->name);
   job->member_name = str_copy(decl->method_name);
   job->name_start = decl->name_start;
+
   job->is_pointer_form = decl->is_ptr_method;
   job->is_local = decl->kind == KIND_LOCAL || decl->kind == KIND_PARAMETER ||
       (decl->kind == KIND_TYPE && decl->parent != 0);
   job->owns_functions = decl->kind == KIND_STRUCT || decl->kind == KIND_ENUM;
   job->is_field = decl->kind == KIND_FIELD;
+
   job->new_name = "";
+
   return job;
 }
 
@@ -154,6 +159,7 @@ fn cursor_is_on_name(decl: Declaration*, text: string) -> bool {
 fn is_listed_word(list: string, word: string) -> bool {
   var padded: string = str_concat3(" ", word, " ");
   var found: bool = str_search(list, padded) >= 0;
+
   str_free(padded);
   return found;
 }
@@ -233,6 +239,7 @@ fn write_new_text(job: ReferenceJob*, out: Buf*, text: string) {
       job->member_name,
       job->is_pointer_form
     );
+
     buf_str(out, str_substring(job->name, 0, prefix_length));
     buf_str(out, job->new_name);
     if (job->is_pointer_form) {
@@ -288,6 +295,7 @@ fn open_file_edits(job: ReferenceJob*, writer: JsonWriter*, file: FileIndex*) ->
 fn write_file_references(job: ReferenceJob*, writer: JsonWriter*, path: string) {
   var file: FileIndex* = index_get(path);
   var needle: string = job->name;
+
   if (str_length(job->member_name) > 0) {
     needle = job->member_name;
   }
@@ -299,6 +307,7 @@ fn write_file_references(job: ReferenceJob*, writer: JsonWriter*, path: string) 
   var tokens: TokenList* = file->tokens;
   var is_open: bool = false;
   var has_unresolved_label: bool = false;
+
   var code_index: int64 = 0;
   while (code_index < tokens->code_count && !job->failed) {
     var token: Token* = &tokens->items[tokens->code[code_index]];
@@ -358,6 +367,7 @@ export fn feature_references(params: JsonNode*, out: Buf*) -> bool {
   }
 
   var decl: Declaration* = resolve_declaration_at(file, request_offset(file, params));
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
   if (decl != 0 && str_length(decl->name) > 0) {
@@ -383,6 +393,7 @@ export fn feature_prepare_rename(params: JsonNode*, out: Buf*) -> bool {
   var offset: int64 = request_offset(file, params);
   var token_index: int64 = resolve_token_at(file, offset);
   var decl: Declaration* = 0;
+
   if (token_index >= 0) {
     decl = resolve_declaration_at(file, offset);
   }
@@ -399,6 +410,7 @@ export fn feature_prepare_rename(params: JsonNode*, out: Buf*) -> bool {
 
   var start: int64 = token->start;
   var end: int64 = start + token->len;
+
   if (str_length(decl->method_name) > 0 && str_equal(text, decl->name)) {
     start = start + member_name_start(decl->name, decl->method_name, decl->is_ptr_method);
     end = start + str_length(decl->method_name);
@@ -419,6 +431,7 @@ export fn feature_rename(params: JsonNode*, out: Buf*) -> bool {
   var new_name: string = json_get_string(params, "newName");
   var token_index: int64 = resolve_token_at(file, offset);
   var decl: Declaration* = 0;
+
   if (token_index >= 0) {
     decl = resolve_declaration_at(file, offset);
   }

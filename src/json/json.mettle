@@ -1,5 +1,6 @@
-import "std/mem";
 import "std/arena";
+import "std/mem";
+
 import "mfmt/base/text";
 
 export const JSON_NULL = 0;
@@ -106,6 +107,7 @@ fn put_utf8(out: uint8*, at: int64, code_point: int32) -> int64 {
   out[at + 1] = (uint8)(128 | ((code_point >> 12) & 63));
   out[at + 2] = (uint8)(128 | ((code_point >> 6) & 63));
   out[at + 3] = (uint8)(128 | (code_point & 63));
+
   return 4;
 }
 

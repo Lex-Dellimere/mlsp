@@ -1,14 +1,16 @@
 import "mfmt/base/text";
+
 import "mlsp/base/lines";
-import "mlsp/json/json";
-import "mlsp/lsp/docs";
 import "mlsp/index/model";
 import "mlsp/index/store";
+import "mlsp/json/json";
+import "mlsp/lsp/docs";
 
 export fn request_file(params: JsonNode*) -> FileIndex* {
   var uri: string = json_get_string(json_get(params, "textDocument"), "uri");
   var path: string = uri_to_path(uri);
   var file: FileIndex* = 0;
+
   if (str_length(path) > 0) {
     file = index_get(path);
   }
@@ -56,6 +58,7 @@ export fn write_location(writer: JsonWriter*, file: FileIndex*, start: int64, en
   str_free(uri);
 }
 
+// numbers are from the lsp spec
 export fn lsp_symbol_kind(kind: int32) -> int64 {
   if (kind == KIND_STRUCT) {
     return 23;
@@ -101,6 +104,7 @@ export fn lsp_symbol_kind(kind: int32) -> int64 {
   return 12;
 }
 
+// numbers are from the lsp spec
 export fn lsp_completion_kind(kind: int32) -> int64 {
   if (kind == KIND_STRUCT) {
     return 22;

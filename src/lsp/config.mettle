@@ -1,4 +1,5 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/sys/sys";
@@ -6,6 +7,7 @@ import "mfmt/sys/sys";
 var compiler_path: string = "";
 var stdlib_path: string = "";
 var stdlib_given: bool = false;
+
 var import_paths: Vec* = 0;
 var roots: Vec* = 0;
 
@@ -50,6 +52,7 @@ export fn config_add_root(given: string) {
   }
 
   var path: string = sys_norm_path(given);
+
   var index: int64 = 0;
   while (index < roots->len) {
     if (sys_path_equal(*(string*)vec_get(roots, index), path)) {
@@ -137,6 +140,7 @@ fn stdlib_near(exe_dir: string) -> string {
   var up: string = str_concat(exe_dir, "/../stdlib");
   var probe: string = str_concat(up, "/std");
   var ok: bool = sys_is_dir(probe);
+
   str_free(probe);
   if (ok) {
     var real: string = sys_realpath(up);
@@ -150,6 +154,7 @@ fn stdlib_near(exe_dir: string) -> string {
   probe = str_concat(local, "/std");
   ok = sys_is_dir(probe);
   str_free(probe);
+
   if (ok) {
     var local_real: string = sys_realpath(local);
     str_free(local);
@@ -177,6 +182,7 @@ fn compiler_output(compiler: string, first_arg: string, second_arg: string) -> B
   return out;
 }
 
+// only older compilers print this path
 fn exe_dir_from_doc(compiler: string) -> string {
   var out: Buf* = compiler_output(compiler, "help", "stdlib");
   if (out == 0) {
@@ -203,6 +209,7 @@ fn exe_dir_from_doc(compiler: string) -> string {
   return dir;
 }
 
+// gets past wrapper scripts because the usage line has the real binary
 fn exe_dir_from_usage(compiler: string) -> string {
   var out: Buf* = compiler_output(compiler, "--help", "");
   if (out == 0) {
@@ -245,6 +252,7 @@ export fn config_set_compiler(given: string) {
   if (str_search_byte(compiler, '/') < 0 && str_search_byte(compiler, '\\') < 0) {
     var executable: string = sys_exe_name(compiler);
     var found: string = search_path(executable);
+
     str_free(executable);
     if (str_length(found) > 0) {
       str_free(compiler);
@@ -273,6 +281,7 @@ export fn config_set_stdlib(given: string) {
   if (str_length(real) > 0) {
     var dir: string = dir_of(real);
     var found: string = stdlib_near(dir);
+
     str_free(dir);
     if (str_length(found) > 0) {
       stdlib_path = found;

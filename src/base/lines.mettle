@@ -1,4 +1,5 @@
 import "std/mem";
+
 import "mfmt/base/text";
 
 export struct Lines {
@@ -7,6 +8,7 @@ export struct Lines {
   capacity: int64;
 }
 
+// the client picks this, utf16 is the lsp default
 var utf8_columns: bool = false;
 
 export fn lines_set_utf8(on: bool) {
@@ -21,6 +23,7 @@ export fn lines_build(table: Lines*, text: string) {
   var length: int64 = (int64)text.length;
   table->count = 0;
   lines_push(table, 0);
+
   var offset: int64 = 0;
   while (offset < length) {
     if (text.chars[offset] == (uint8)'\n') {
@@ -147,6 +150,7 @@ export fn position_to_offset(table: Lines*, text: string, line: int64, column: i
 export fn offset_to_column(table: Lines*, text: string, offset: int64, line: int64) -> int64 {
   var cursor: int64 = table->starts[line];
   var units: int64 = 0;
+
   while (cursor < offset) {
     var len: int64 = utf8_len_at(text, cursor);
     units = units + units_of(len);

@@ -1,8 +1,9 @@
 import "mfmt/base/text";
+import "mfmt/fmt/format";
+
 import "mlsp/base/lines";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
-import "mfmt/fmt/format";
 
 fn formatting_doc(params: JsonNode*) -> Doc* {
   return doc_get(json_get_string(json_get(params, "textDocument"), "uri"));
@@ -30,11 +31,13 @@ fn formatting_write_edit(out: Buf*, doc: Doc*, start: int64, end: int64, text: s
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
   json_begin_object(&writer);
+
   json_write_key(&writer, "range");
   json_begin_object(&writer);
   formatting_write_position(&writer, doc, "start", start);
   formatting_write_position(&writer, doc, "end", end);
   json_end_object(&writer);
+
   json_field_string(&writer, "newText", text);
   json_end_object(&writer);
   json_end_array(&writer);
@@ -67,6 +70,7 @@ fn formatting_shared_head(before: string, after: string) -> int64 {
   while (shared < str_length(before) && shared < str_length(after)) {
     var before_end: int64 = formatting_line_end(before, shared);
     var after_end: int64 = formatting_line_end(after, shared);
+
     if (!str_equal(str_substring(before, shared, before_end),
                    str_substring(after, shared, after_end))) {
       break;
@@ -84,6 +88,7 @@ fn formatting_shared_tail(before: string, after: string, floor: int64) -> int64 
   while (before_end > floor && after_end > floor) {
     var before_start: int64 = formatting_line_start(before, before_end, floor);
     var after_start: int64 = formatting_line_start(after, after_end, floor);
+
     if (!str_equal(str_substring(before, before_start, before_end),
                    str_substring(after, after_start, after_end))) {
       break;
@@ -119,6 +124,7 @@ export fn feature_formatting(params: JsonNode*, out: Buf*) -> bool {
 
   var head: int64 = formatting_shared_head(old, formatted);
   var tail: int64 = formatting_shared_tail(old, formatted, head);
+
   formatting_write_edit(
     out,
     doc,

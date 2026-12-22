@@ -1,11 +1,12 @@
 import "mfmt/base/text";
-import "mlsp/json/json";
-import "mlsp/feature/symbols";
+
+import "mlsp/feature/complete";
+import "mlsp/feature/format";
+import "mlsp/feature/hints";
 import "mlsp/feature/nav";
 import "mlsp/feature/refs";
-import "mlsp/feature/complete";
-import "mlsp/feature/hints";
-import "mlsp/feature/format";
+import "mlsp/feature/symbols";
+import "mlsp/json/json";
 
 fn document_request(name: string, params: JsonNode*, out: Buf*) -> bool {
   if (str_equal(name, "documentSymbol")) {

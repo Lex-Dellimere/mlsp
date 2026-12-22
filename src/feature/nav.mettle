@@ -1,11 +1,12 @@
 import "mfmt/base/text";
+import "mfmt/syntax/lex";
+
+import "mlsp/feature/common";
+import "mlsp/index/model";
+import "mlsp/index/resolve";
+import "mlsp/index/store";
 import "mlsp/json/json";
 import "mlsp/lsp/docs";
-import "mfmt/syntax/lex";
-import "mlsp/index/model";
-import "mlsp/index/store";
-import "mlsp/index/resolve";
-import "mlsp/feature/common";
 
 struct NameSpan {
   start: int64;
@@ -29,12 +30,14 @@ fn write_file_start(writer: JsonWriter*, path: string) {
   var uri: string = path_to_uri(path);
   json_begin_object(writer);
   json_field_string(writer, "uri", uri);
+
   json_write_key(writer, "range");
   json_begin_object(writer);
   write_zero_position(writer, "start");
   write_zero_position(writer, "end");
   json_end_object(writer);
   json_end_object(writer);
+
   str_free(uri);
 }
 
@@ -182,6 +185,7 @@ fn write_signature(out: Buf*, decl: Declaration*) {
 
   var type_text: Buf* = buf_new(64);
   defer buf_free(type_text);
+
   resolve_type_of(
     decl->file,
     decl->init_first_token,
@@ -199,6 +203,7 @@ fn write_hover_text(out: Buf*, file: FileIndex*, decl: Declaration*) {
   buf_str(out, "```mettle\n");
   write_signature(out, decl);
   buf_str(out, "\n```");
+
   if (decl->doc_start >= 0 && decl->doc_start < decl->doc_end) {
     buf_str(out, "\n\n");
     write_doc(out, decl);
@@ -220,6 +225,7 @@ export fn feature_hover(params: JsonNode*, out: Buf*) -> bool {
   var offset: int64 = request_offset(file, params);
   var token_index: int64 = resolve_token_at(file, offset);
   var decl: Declaration* = 0;
+
   if (token_index >= 0) {
     decl = resolve_declaration_at(file, offset);
   }
@@ -229,6 +235,7 @@ export fn feature_hover(params: JsonNode*, out: Buf*) -> bool {
   }
 
   var token: Token* = &file->tokens->items[token_index];
+
   var hover_text: Buf* = buf_new(256);
   defer buf_free(hover_text);
   write_hover_text(hover_text, file, decl);
@@ -259,6 +266,7 @@ export fn feature_document_highlight(params: JsonNode*, out: Buf*) -> bool {
   }
 
   var decl: Declaration* = resolve_declaration_at(file, request_offset(file, params));
+
   var writer: JsonWriter = json_writer_new(out);
   json_begin_array(&writer);
   var tokens: TokenList* = file->tokens;

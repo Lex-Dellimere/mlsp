@@ -1,5 +1,6 @@
 import "mfmt/base/text";
 import "mfmt/sys/sys";
+
 import "mlsp/lsp/server";
 
 fn arg(argv: cstring*, index: int32) -> string {

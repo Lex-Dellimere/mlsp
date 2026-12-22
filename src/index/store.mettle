@@ -1,11 +1,13 @@
 import "std/mem";
+
 import "mfmt/base/text";
 import "mfmt/base/vec";
 import "mfmt/sys/sys";
-import "mlsp/lsp/docs";
-import "mlsp/lsp/config";
+
 import "mlsp/index/model";
 import "mlsp/index/parse";
+import "mlsp/lsp/config";
+import "mlsp/lsp/docs";
 
 struct CacheEntry {
   key: string;
@@ -21,11 +23,13 @@ struct WorkspaceFile {
 
 var cached_files: Map* = 0;
 var rebuild_epoch: int64 = 0;
+
 var program_list: Vec* = 0;
 var program_root: FileIndex* = 0;
 var program_epoch: int64 = -1;
 var program_walked_at: int64 = 0;
 var program_missing: bool = false;
+
 var workspace_files: Vec* = 0;
 var workspace_pool: Map* = 0;
 var workspace_scanned_at: int64 = -1;
@@ -77,6 +81,7 @@ fn build_index(path: string, doc: Doc*) -> FileIndex* {
 
 fn rebuild_entry(entry: CacheEntry*, doc: Doc*) -> FileIndex* {
   var modified_time: int64 = sys_mtime(entry->file->path);
+
   var file: FileIndex* = build_index(entry->file->path, doc);
   file_index_free(entry->file);
   rebuild_epoch = rebuild_epoch + 1;
@@ -97,6 +102,7 @@ fn rebuild_entry(entry: CacheEntry*, doc: Doc*) -> FileIndex* {
 fn refresh_entry(entry: CacheEntry*) -> FileIndex* {
   var doc: Doc* = doc_by_path(entry->file->path);
   var want: int64 = 0;
+
   if (doc != 0) {
     want = doc->generation;
   }
@@ -120,6 +126,7 @@ fn refresh_entry(entry: CacheEntry*) -> FileIndex* {
 
 export fn index_get(path: string) -> FileIndex* {
   init_store();
+
   var key: string = path_key(path);
   var entry: CacheEntry* = (CacheEntry*)map_get(cached_files, key);
   if (entry != 0) {
@@ -128,6 +135,7 @@ export fn index_get(path: string) -> FileIndex* {
   }
 
   var modified_time: int64 = sys_mtime(path);
+
   var file: FileIndex* = build_index(path, doc_by_path(path));
   if (file == 0) {
     str_free(key);
@@ -140,6 +148,7 @@ export fn index_get(path: string) -> FileIndex* {
   entry->modified_time = modified_time;
   entry->checked_at = sys_now_ms();
   map_put(cached_files, key, (rawptr)entry);
+
   return file;
 }
 
@@ -178,6 +187,7 @@ fn real_path(path: string) -> string {
   return str_copy(path);
 }
 
+// tries the path as it is then with .mettle on the end
 fn module_file(base: string) -> string {
   if (sys_is_file(base)) {
     return real_path(base);
@@ -189,6 +199,7 @@ fn module_file(base: string) -> string {
 
   var with_extension: string = str_concat(base, ".mettle");
   var resolved: string = str_copy("");
+
   if (sys_is_file(with_extension)) {
     str_free(resolved);
     resolved = real_path(with_extension);
@@ -198,6 +209,7 @@ fn module_file(base: string) -> string {
   return resolved;
 }
 
+// candidates is one path per line
 fn add_candidate(candidates: Buf*, dir: string, relative: string, suffix: string) {
   buf_str(candidates, dir);
   if (str_length(relative) > 0 && str_length(dir) > 0 &&
@@ -247,6 +259,7 @@ fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import
   var slash: int64 = str_search_byte(import_path, '/');
   var package: string = import_path;
   var rest: string = str_substring(import_path, 0, 0);
+
   if (slash >= 0) {
     package = str_substring(import_path, 0, slash);
     rest = str_substring_from(import_path, slash + 1);
@@ -278,6 +291,7 @@ fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import
 fn add_dep_file(candidates: Buf*, mains: Buf*, dir: string, import_path: string) {
   var deps_path: string = str_concat(dir, "/mettle.deps");
   var src: Buf* = 0;
+
   if (sys_is_file(deps_path)) {
     src = sys_read_file(deps_path);
   }
@@ -312,6 +326,7 @@ fn add_deps(candidates: Buf*, mains: Buf*, from: string, import_path: string) {
     add_dep_file(candidates, mains, folder, import_path);
     var slash: int64 = str_search_last_byte(folder, '/');
     more = slash > 0 && !(slash == 2 && str_char_at(folder, 1) == ':');
+
     if (more) {
       folder = str_substring(folder, 0, slash);
     }
@@ -353,6 +368,7 @@ fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
   }
 }
 
+// same order as the compiler: std, deps, own folder, include dirs, root, main
 fn find_import(from: string, import_path: string) -> string {
   if (str_length(import_path) == 0) {
     return str_copy("");
@@ -395,6 +411,7 @@ export fn index_resolve_import(file: FileIndex*, import_entry: Import*) -> strin
 
   var import_path: string = sys_norm_path(import_entry->path);
   var resolved: string = find_import(file->path, import_path);
+
   str_free(import_path);
   if (str_length(resolved) == 0) {
     str_free(resolved);
@@ -469,6 +486,7 @@ fn walk_program(root: FileIndex*) {
   program_walked_at = sys_now_ms();
 }
 
+// touching a file rebuilds it if its stale and that bumps the epoch
 fn program_is_fresh(root: FileIndex*) -> bool {
   if (program_root != root || program_epoch != rebuild_epoch) {
     return false;
@@ -528,6 +546,7 @@ fn skip_dir(dir: string, name: string) -> bool {
 
   var marker: string = join_path(dir, "mbuild.mettle");
   var found: bool = sys_is_file(marker);
+
   str_free(marker);
   return found;
 }
@@ -610,6 +629,7 @@ export fn index_workspace(out: Vec*) {
   if (workspace_scanned_at < 0 || sys_now_ms() - workspace_scanned_at >= 5000) {
     workspace_stamp = workspace_stamp + 1;
     vec_clear(workspace_files);
+
     var roots: Vec* = config_roots();
     var index: int64 = 0;
     while (roots != 0 && index < roots->len) {
