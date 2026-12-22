@@ -8,24 +8,25 @@ rename and formatting.
 ## Install
 
 You need the Mettle compiler and
-[mbuild](https://github.com/Lex-Dellimere/mbuild). mlsp builds against the
-source of [mfmt](https://github.com/Lex-Dellimere/mfmt), so clone the two
-side by side:
+[mbuild](https://github.com/Lex-Dellimere/mbuild). mlsp builds against
+[mfmt](https://github.com/Lex-Dellimere/mfmt), which comes with it as a git
+submodule:
 
 ```bash
-git clone https://github.com/Lex-Dellimere/mfmt.git
-git clone https://github.com/Lex-Dellimere/mlsp.git
+git clone --recursive https://github.com/Lex-Dellimere/mlsp.git
 cd mlsp
 mbuild build
 cp build/linux/debug/mlsp ~/.local/bin/
 ```
 
+In a clone made without `--recursive`, run `git submodule update --init`
+before the build.
+
 ## Use
 
 An editor starts `mlsp` with no arguments and talks to it over stdin and
-stdout. In Emacs, the mode in
-[m-tree-sitter](https://github.com/Lex-Dellimere/m-tree-sitter) registers
-it with eglot, and `M-x eglot` in a `.mettle` buffer starts it.
+stdout. [docs/editors.md](docs/editors.md) sets it up in VS Code, Neovim,
+Helix, Emacs and Sublime Text.
 
 mlsp answers these requests: diagnostics, document and workspace symbols,
 folding, go to definition, hover, highlights, references, rename,

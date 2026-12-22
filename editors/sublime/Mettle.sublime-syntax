@@ -1,0 +1,52 @@
+%YAML 1.2
+---
+name: Mettle
+file_extensions: [mettle]
+scope: source.mettle
+
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.mettle
+    - match: '/\*'
+      push: block_comment
+    - match: '"'
+      push: string
+    - match: '@[A-Za-z_][A-Za-z0-9_]*!?'
+      scope: meta.annotation.mettle
+    - match: '\b(0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(\.[0-9_]+)?)\b'
+      scope: constant.numeric.mettle
+    - match: '\b(true|false|null)\b'
+      scope: constant.language.mettle
+    - match: '\b(align|asm|barrier|break|by|case|comptime|const|constant|continue|default|defer|dispatch|effect|else|enum|errdefer|explain|export|extern|for|forbids|from|global|if|impl|layout|local|match|on|private|proof|provides|reference|requires|return|role|rewrite|shared|stream|struct|switch|theorem|to|trait|type|var|volatile|where|while|with|workgroup|fn|method|kernel|import|import_str|prove|invariant)\b'
+      scope: keyword.control.mettle
+    - match: '\b(as|in|new|sizeof|typeof)\b'
+      scope: keyword.operator.word.mettle
+    - match: '\b(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|cstring|rawptr|void|Fn)\b'
+      scope: storage.type.mettle
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.mettle
+    - match: '\b[a-z_][A-Za-z0-9_]*(?=\s*\()'
+      scope: variable.function.mettle
+
+  block_comment:
+    - meta_scope: comment.block.mettle
+    - match: '/\*'
+      push: block_comment
+    - match: '\*/'
+      pop: true
+
+  string:
+    - meta_scope: string.quoted.double.mettle
+    - match: '\\.|\{\{|\}\}'
+      scope: constant.character.escape.mettle
+    - match: '\{'
+      push: interpolation
+    - match: '"'
+      pop: true
+
+  interpolation:
+    - clear_scopes: 1
+    - match: '\}'
+      pop: true
+    - include: main

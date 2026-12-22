@@ -1,0 +1,69 @@
+{
+  "name": "mlsp",
+  "displayName": "Mettle",
+  "description": "Mettle language support through the mlsp language server",
+  "version": "0.1.0",
+  "publisher": "lex-dellimere",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lex-Dellimere/mlsp"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "mettle",
+        "aliases": ["Mettle", "mettle"],
+        "extensions": [".mettle"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "mettle",
+        "scopeName": "source.mettle",
+        "path": "./syntaxes/mettle.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Mettle",
+      "properties": {
+        "mettle.server.path": {
+          "type": "string",
+          "default": "mlsp",
+          "description": "Path of the mlsp program."
+        },
+        "mettle.compiler": {
+          "type": "string",
+          "default": "",
+          "description": "Path of the mettle compiler. Empty means mettle on your PATH."
+        },
+        "mettle.stdlib": {
+          "type": "string",
+          "default": "",
+          "description": "Path of the stdlib folder. Empty means the one beside the compiler."
+        },
+        "mettle.importPaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Extra folders to resolve imports from."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0"
+  },
+  "scripts": {
+    "package": "vsce package --skip-license"
+  }
+}

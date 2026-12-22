@@ -1,0 +1,106 @@
+{
+  "name": "Mettle",
+  "scopeName": "source.mettle",
+  "fileTypes": [
+    "mettle"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "name": "meta.decorator.mettle",
+      "match": "@[A-Za-z_][A-Za-z0-9_]*!?"
+    },
+    {
+      "name": "constant.numeric.mettle",
+      "match": "\\b(0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][+-]?[0-9]+)?)\\b"
+    },
+    {
+      "name": "constant.language.mettle",
+      "match": "\\b(true|false|null)\\b"
+    },
+    {
+      "name": "keyword.control.mettle",
+      "match": "\\b(align|asm|barrier|break|by|case|comptime|const|constant|continue|default|defer|dispatch|effect|else|enum|errdefer|explain|export|extern|for|forbids|from|global|if|impl|layout|local|match|on|private|proof|provides|reference|requires|return|role|rewrite|shared|stream|struct|switch|theorem|to|trait|type|var|volatile|where|while|with|workgroup|fn|method|kernel|import|import_str|prove|invariant)\\b"
+    },
+    {
+      "name": "keyword.operator.word.mettle",
+      "match": "\\b(as|in|new|sizeof|typeof)\\b"
+    },
+    {
+      "name": "support.type.primitive.mettle",
+      "match": "\\b(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|cstring|rawptr|void|Fn)\\b"
+    },
+    {
+      "name": "entity.name.type.mettle",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    {
+      "name": "entity.name.function.mettle",
+      "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.mettle",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.mettle",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "patterns": [
+            {
+              "include": "#comments"
+            }
+          ]
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.mettle",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.mettle",
+              "match": "\\\\.|\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.mettle",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.mettle"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.mettle"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.mettle",
+          "match": "'(\\\\.|[^'\\\\])'"
+        }
+      ]
+    }
+  }
+}

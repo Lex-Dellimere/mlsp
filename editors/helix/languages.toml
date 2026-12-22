@@ -1,0 +1,12 @@
+[language-server.mlsp]
+command = "mlsp"
+
+[[language]]
+name = "mettle"
+scope = "source.mettle"
+file-types = ["mettle"]
+roots = ["mbuild.mettle"]
+comment-tokens = "//"
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 2, unit = "  " }
+language-servers = ["mlsp"]

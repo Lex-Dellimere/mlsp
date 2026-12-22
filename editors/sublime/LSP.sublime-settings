@@ -1,0 +1,11 @@
+{
+  "clients": {
+    "mlsp": {
+      "enabled": true,
+      "command": [
+        "mlsp"
+      ],
+      "selector": "source.mettle"
+    }
+  }
+}
