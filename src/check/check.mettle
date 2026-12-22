@@ -209,12 +209,12 @@ export fn check_pump(fd: int64) {
 }
 
 fn base_name(path: string) -> string {
-  var slash: int64 = str_search_last_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, '/');
   return str_substring_from(path, slash + 1);
 }
 
 fn dir_name(path: string) -> string {
-  var slash: int64 = str_search_last_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, '/');
   if (slash < 0) {
     return ".";
   }
@@ -450,7 +450,7 @@ fn run_done() {
     }
 
     var line: string = str_strip(str_substring(stderr_text, line_start, line_end));
-    if (str_length(line) > 0 && str_char_at(line, 0) == 123) {
+    if (str_length(line) > 0 && str_char_at(line, 0) == '{') {
       var diagnostic: JsonNode* = json_parse(arena, line);
       if (diagnostic != 0 && json_get(diagnostic, "severity") != 0) {
         var file: string = json_get_string(diagnostic, "file");
@@ -606,13 +606,13 @@ fn file_text_for(path: string, hold: Vec*) -> string {
 }
 
 fn quoted_name(msg: string) -> string {
-  var open_quote: int64 = str_search_byte(msg, 39);
+  var open_quote: int64 = str_search_byte(msg, '\'');
   if (open_quote < 0) {
     return "";
   }
 
   var rest: string = str_substring_from(msg, open_quote + 1);
-  var close_quote: int64 = str_search_byte(rest, 39);
+  var close_quote: int64 = str_search_byte(rest, '\'');
   if (close_quote <= 0) {
     return "";
   }
@@ -690,7 +690,7 @@ fn write_range(
         str_equal(str_substring(text, offset - name_length, offset), name)) {
       offset = offset - name_length;
       end = offset + name_length;
-    } else if (offset < line_limit && str_char_at(text, offset) == 34) {
+    } else if (offset < line_limit && str_char_at(text, offset) == '"') {
       var at: int64 = find_word(str_substring(text, offset, line_limit), name);
       if (at >= 0) {
         offset = offset + at;

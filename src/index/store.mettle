@@ -46,8 +46,8 @@ fn path_key(path: string) -> string {
     var index: int64 = 0;
     while (index < str_length(key)) {
       var byte: int32 = str_char_at(key, index);
-      if (byte >= 65 && byte <= 90) {
-        key.chars[index] = (uint8)(byte + 32);
+      if (byte >= 'A' && byte <= 'Z') {
+        key.chars[index] = (uint8)(byte + ('a' - 'A'));
       }
 
       index = index + 1;
@@ -148,7 +148,7 @@ fn join_path(head: string, tail: string) -> string {
     return str_copy(tail);
   }
 
-  if (str_char_at(head, str_length(head) - 1) == 47) {
+  if (str_char_at(head, str_length(head) - 1) == '/') {
     return str_concat(head, tail);
   }
 
@@ -156,7 +156,7 @@ fn join_path(head: string, tail: string) -> string {
 }
 
 fn parent_dir(path: string) -> string {
-  var slash: int64 = str_search_last_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, '/');
   if (slash < 0) {
     return str_copy(".");
   }
@@ -201,13 +201,13 @@ fn module_file(base: string) -> string {
 fn add_candidate(candidates: Buf*, dir: string, relative: string, suffix: string) {
   buf_str(candidates, dir);
   if (str_length(relative) > 0 && str_length(dir) > 0 &&
-      str_char_at(dir, str_length(dir) - 1) != 47) {
-    buf_byte(candidates, 47);
+      str_char_at(dir, str_length(dir) - 1) != '/') {
+    buf_byte(candidates, '/');
   }
 
   buf_str(candidates, relative);
   buf_str(candidates, suffix);
-  buf_byte(candidates, 10);
+  buf_byte(candidates, '\n');
 }
 
 fn first_existing(candidates: Buf*) -> string {
@@ -233,7 +233,7 @@ fn add_std_candidates(candidates: Buf*, import_path: string) {
     return;
   }
 
-  if (str_search_last_byte(import_path, 46) <= str_search_last_byte(import_path, 47) &&
+  if (str_search_last_byte(import_path, '.') <= str_search_last_byte(import_path, '/') &&
       !sys_is_windows()) {
     add_candidate(candidates, std_dir, import_path, ".linux.mettle");
   }
@@ -243,8 +243,8 @@ fn add_std_candidates(candidates: Buf*, import_path: string) {
 
 fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import_path: string) {
   var trimmed: string = str_strip(line);
-  var equals: int64 = str_search_byte(trimmed, 61);
-  var slash: int64 = str_search_byte(import_path, 47);
+  var equals: int64 = str_search_byte(trimmed, '=');
+  var slash: int64 = str_search_byte(import_path, '/');
   var package: string = import_path;
   var rest: string = str_substring(import_path, 0, 0);
   if (slash >= 0) {
@@ -253,7 +253,7 @@ fn add_dep_line(candidates: Buf*, mains: Buf*, line: string, dir: string, import
   }
 
   var value: string = str_strip(str_substring_from(trimmed, equals + 1));
-  if (equals < 0 || str_char_at(trimmed, 0) == 35 || str_length(value) == 0) {
+  if (equals < 0 || str_char_at(trimmed, 0) == '#' || str_length(value) == 0) {
     return;
   }
 
@@ -310,8 +310,8 @@ fn add_deps(candidates: Buf*, mains: Buf*, from: string, import_path: string) {
 
   while (more) {
     add_dep_file(candidates, mains, folder, import_path);
-    var slash: int64 = str_search_last_byte(folder, 47);
-    more = slash > 0 && !(slash == 2 && str_char_at(folder, 1) == 58);
+    var slash: int64 = str_search_last_byte(folder, '/');
+    more = slash > 0 && !(slash == 2 && str_char_at(folder, 1) == ':');
     if (more) {
       folder = str_substring(folder, 0, slash);
     }
@@ -323,7 +323,7 @@ fn add_deps(candidates: Buf*, mains: Buf*, from: string, import_path: string) {
 
 fn add_other_candidates(candidates: Buf*, from: string, import_path: string) {
   var mains: Buf* = 0;
-  if (str_search_byte(import_path, 47) < 0) {
+  if (str_search_byte(import_path, '/') < 0) {
     mains = buf_new(256);
   }
 
@@ -518,7 +518,7 @@ fn add_workspace_file(path: string) {
 }
 
 fn skip_dir(dir: string, name: string) -> bool {
-  if (str_char_at(name, 0) == 46 || str_equal(name, "node_modules")) {
+  if (str_char_at(name, 0) == '.' || str_equal(name, "node_modules")) {
     return true;
   }
 

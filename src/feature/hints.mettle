@@ -97,7 +97,7 @@ fn hint_append_label(buf: Buf*, record: JsonNode*) {
 
     buf_str(buf, "drop");
     if (str_length(subject) > 0) {
-      buf_byte(buf, 32);
+      buf_byte(buf, ' ');
       buf_str(buf, subject);
     }
   } else if (str_equal(kind, "temporary")) {
@@ -211,8 +211,8 @@ export fn feature_inlay_hint(params: JsonNode*, out: Buf*) -> bool {
 }
 
 fn hint_file_name(path: string) -> string {
-  var separator: int64 = str_search_last_byte(path, 47);
-  var backslash: int64 = str_search_last_byte(path, 92);
+  var separator: int64 = str_search_last_byte(path, '/');
+  var backslash: int64 = str_search_last_byte(path, '\\');
   if (backslash > separator) {
     separator = backslash;
   }
@@ -264,9 +264,9 @@ fn hint_find_top_level(
         return token->start;
       }
 
-      if (byte == 40 || byte == 91 || byte == 123) {
+      if (byte == '(' || byte == '[' || byte == '{') {
         depth = depth + 1;
-      } else if (byte == 41 || byte == 93 || byte == 125) {
+      } else if (byte == ')' || byte == ']' || byte == '}') {
         depth = depth - 1;
       }
     }
@@ -298,7 +298,7 @@ fn hint_append_three(buf: Buf*, first: string, second: string, third: string) {
 }
 
 fn hint_short_text(text: string, fallback: string) -> string {
-  if (str_length(text) > 30 || str_search_byte(text, 10) >= 0) {
+  if (str_length(text) > 30 || str_search_byte(text, '\n') >= 0) {
     return fallback;
   }
 
@@ -320,7 +320,7 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
 
   var first: int64 = line_begin;
   while (first < str_length(source) &&
-         (str_char_at(source, first) == 32 || str_char_at(source, first) == 9)) {
+         (str_char_at(source, first) == ' ' || str_char_at(source, first) == '\t')) {
     first = first + 1;
   }
 
@@ -349,7 +349,7 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
       from_token = hint_token_at(tokens, first);
     }
 
-    edit_end = hint_find_top_level(source, tokens, from_token, 59, str_length(source));
+    edit_end = hint_find_top_level(source, tokens, from_token, ';', str_length(source));
     if (edit_end >= str_length(source)) {
       return false;
     }
@@ -361,7 +361,7 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
       hint_append_three(new_text, "\n", indent, fix_text);
     } else if (str_equal(kind, "wrap-drop")) {
       edit_start = fix_start;
-      if (str_char_at(source, fix_start) == 40) {
+      if (str_char_at(source, fix_start) == '(') {
         edit_start = hint_call_start(source, tokens, from_token);
       }
 
@@ -374,7 +374,7 @@ fn hint_write_fix_edit(doc: Doc*, fix: JsonNode*, edit: Buf*, title: Buf*) -> bo
       hint_append_three(new_text, "drop(", call, ")");
     } else if (str_equal(kind, "assign-hold")) {
       edit_start = first;
-      var equals: int64 = hint_find_top_level(source, tokens, from_token, 61, edit_end);
+      var equals: int64 = hint_find_top_level(source, tokens, from_token, '=', edit_end);
       if (equals >= edit_end) {
         return false;
       }

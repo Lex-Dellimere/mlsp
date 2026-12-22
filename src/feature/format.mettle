@@ -41,7 +41,7 @@ fn formatting_write_edit(out: Buf*, doc: Doc*, start: int64, end: int64, text: s
 }
 
 fn formatting_line_end(text: string, start: int64) -> int64 {
-  var newline: int64 = str_search_byte(str_substring_from(text, start), 10);
+  var newline: int64 = str_search_byte(str_substring_from(text, start), '\n');
   if (newline < 0) {
     return str_length(text);
   }
@@ -51,11 +51,11 @@ fn formatting_line_end(text: string, start: int64) -> int64 {
 
 fn formatting_line_start(text: string, end: int64, floor: int64) -> int64 {
   var index: int64 = end - 1;
-  if (str_char_at(text, index) == 10) {
+  if (str_char_at(text, index) == '\n') {
     index = index - 1;
   }
 
-  while (index >= floor && str_char_at(text, index) != 10) {
+  while (index >= floor && str_char_at(text, index) != '\n') {
     index = index - 1;
   }
 

@@ -95,7 +95,7 @@ fn write_single_spaced(out: Buf*, text: string) {
       gap = started;
     } else {
       if (gap) {
-        buf_byte(out, 32);
+        buf_byte(out, ' ');
       }
 
       gap = false;
@@ -110,18 +110,18 @@ fn write_single_spaced(out: Buf*, text: string) {
 fn write_doc_line(out: Buf*, line: string) {
   var start: int64 = 0;
   var end: int64 = str_length(line);
-  while (start < end && (str_char_at(line, start) == 32 || str_char_at(line, start) == 9)) {
+  while (start < end && (str_char_at(line, start) == ' ' || str_char_at(line, start) == '\t')) {
     start = start + 1;
   }
 
-  if (start + 1 < end && str_char_at(line, start) == 47 && str_char_at(line, start + 1) == 47) {
+  if (start + 1 < end && str_char_at(line, start) == '/' && str_char_at(line, start + 1) == '/') {
     start = start + 2;
-    if (start < end && str_char_at(line, start) == 32) {
+    if (start < end && str_char_at(line, start) == ' ') {
       start = start + 1;
     }
   }
 
-  if (end > start && str_char_at(line, end - 1) == 13) {
+  if (end > start && str_char_at(line, end - 1) == '\r') {
     end = end - 1;
   }
 
@@ -139,7 +139,7 @@ fn write_doc(out: Buf*, decl: Declaration*) {
     }
 
     if (start > 0) {
-      buf_byte(out, 10);
+      buf_byte(out, '\n');
     }
 
     write_doc_line(out, str_substring(text, start, end));
@@ -148,8 +148,8 @@ fn write_doc(out: Buf*, decl: Declaration*) {
 }
 
 fn base_name_of(path: string) -> string {
-  var separator: int64 = str_search_last_byte(path, 47);
-  var backslash: int64 = str_search_last_byte(path, 92);
+  var separator: int64 = str_search_last_byte(path, '/');
+  var backslash: int64 = str_search_last_byte(path, '\\');
   if (backslash > separator) {
     separator = backslash;
   }
@@ -172,7 +172,7 @@ fn shows_parent_name(decl: Declaration*) -> bool {
 fn write_signature(out: Buf*, decl: Declaration*) {
   if (shows_parent_name(decl)) {
     buf_str(out, decl->parent->name);
-    buf_byte(out, 46);
+    buf_byte(out, '.');
   }
 
   write_single_spaced(out, decl->signature);
@@ -207,7 +207,7 @@ fn write_hover_text(out: Buf*, file: FileIndex*, decl: Declaration*) {
   if (!str_equal(decl->file->path, file->path)) {
     buf_str(out, "\n\n*");
     buf_str(out, base_name_of(decl->file->path));
-    buf_byte(out, 42);
+    buf_byte(out, '*');
   }
 }
 

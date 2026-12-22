@@ -23,7 +23,7 @@ export fn lines_build(table: Lines*, text: string) {
   lines_push(table, 0);
   var offset: int64 = 0;
   while (offset < length) {
-    if (text.chars[offset] == (uint8)10) {
+    if (text.chars[offset] == (uint8)'\n') {
       lines_push(table, offset + 1);
     }
 
@@ -79,7 +79,7 @@ export fn line_end(table: Lines*, text: string, line: int64) -> int64 {
     end = table->starts[line + 1] - 1;
   }
 
-  if (end > table->starts[line] && text.chars[end - 1] == (uint8)13) {
+  if (end > table->starts[line] && text.chars[end - 1] == (uint8)'\r') {
     end = end - 1;
   }
 

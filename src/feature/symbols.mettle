@@ -34,7 +34,7 @@ fn symbol_squash_spaces(buf: Buf*, text: string) {
       gap = true;
     } else {
       if (gap && buf->len > 0) {
-        buf_byte(buf, 32);
+        buf_byte(buf, ' ');
       }
 
       gap = false;
@@ -162,8 +162,8 @@ export fn feature_document_symbol(params: JsonNode*, out: Buf*) -> bool {
 }
 
 fn symbol_lower(byte: int32) -> int32 {
-  if (byte >= 65 && byte <= 90) {
-    return byte + 32;
+  if (byte >= 'A' && byte <= 'Z') {
+    return byte + ('a' - 'A');
   }
 
   return byte;
@@ -301,15 +301,15 @@ fn fold_first_on_line(file: FileIndex*, line: int64, offset: int64) -> bool {
 }
 
 fn fold_pair_kind(byte: int32) -> int32 {
-  if (byte == 123 || byte == 125) {
+  if (byte == '{' || byte == '}') {
     return 0;
   }
 
-  if (byte == 91 || byte == 93) {
+  if (byte == '[' || byte == ']') {
     return 1;
   }
 
-  if (byte == 40 || byte == 41) {
+  if (byte == '(' || byte == ')') {
     return 2;
   }
 
@@ -361,7 +361,7 @@ fn fold_add_pairs(folds: FoldTable*, file: FileIndex*) {
       continue;
     }
 
-    if (byte == 123 || byte == 91 || byte == 40) {
+    if (byte == '{' || byte == '[' || byte == '(') {
       vec_push(stack, (rawptr)(line_of(&file->lines, token->start) * 4 + (int64)kind));
       depth[kind] = depth[kind] + 1;
     } else if (depth[kind] > 0) {

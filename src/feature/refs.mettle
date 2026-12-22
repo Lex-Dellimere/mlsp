@@ -59,12 +59,12 @@ fn path_at(paths: Vec*, index: int64) -> string {
 }
 
 fn is_hidden_copy(path: string) -> bool {
-  var separator: int64 = str_search_last_byte(path, 47);
-  if (str_search_last_byte(path, 92) > separator) {
-    separator = str_search_last_byte(path, 92);
+  var separator: int64 = str_search_last_byte(path, '/');
+  if (str_search_last_byte(path, '\\') > separator) {
+    separator = str_search_last_byte(path, '\\');
   }
 
-  return str_has_suffix(path, ".mlsp.mettle") && str_char_at(path, separator + 1) == 46;
+  return str_has_suffix(path, ".mlsp.mettle") && str_char_at(path, separator + 1) == '.';
 }
 
 fn add_path(paths: Vec*, seen: Map*, path: string) {
@@ -113,7 +113,7 @@ fn paths_to_search(job: ReferenceJob*, file: FileIndex*) -> Vec* {
 fn is_path_under(path: string, root: string) -> bool {
   return str_length(root) > 0 && str_length(path) > str_length(root) &&
          sys_path_equal(str_substring(path, 0, str_length(root)), root) &&
-         str_char_at(path, str_length(root)) == 47;
+         str_char_at(path, str_length(root)) == '/';
 }
 
 fn is_editable(path: string) -> bool {
@@ -175,7 +175,7 @@ fn can_rename_to(decl: Declaration*, new_name: string) -> bool {
 
 fn is_owned_method_name(job: ReferenceJob*, text: string) -> bool {
   return job->is_rename && job->owns_functions && str_length(text) > str_length(job->name) + 1 &&
-         str_has_prefix(text, job->name) && str_char_at(text, str_length(job->name)) == 95;
+         str_has_prefix(text, job->name) && str_char_at(text, str_length(job->name)) == '_';
 }
 
 fn is_reference(job: ReferenceJob*, file: FileIndex*, token: Token*, text: string) -> bool {
@@ -221,8 +221,8 @@ fn is_unresolved_label(
   code_index: int64,
   token: Token*
 ) -> bool {
-  return job->is_rename && job->is_field && is_punctuation_at(file, code_index + 1, 58, 58) &&
-         is_punctuation_at(file, code_index - 1, 123, 44) &&
+  return job->is_rename && job->is_field && is_punctuation_at(file, code_index + 1, ':', ':') &&
+         is_punctuation_at(file, code_index - 1, '{', ',') &&
          resolve_declaration_at(file, token->start) == 0;
 }
 

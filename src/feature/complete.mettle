@@ -47,7 +47,7 @@ fn completion_squash_spaces(buf: Buf*, text: string) {
       gap = true;
     } else {
       if (gap && buf->len > 0) {
-        buf_byte(buf, 32);
+        buf_byte(buf, ' ');
       }
 
       gap = false;
@@ -289,7 +289,7 @@ fn completion_is_import_alias(file: FileIndex*, dot: int64) -> bool {
 }
 
 fn completion_folder_of(path: string) -> string {
-  var slash: int64 = str_search_last_byte(path, 47);
+  var slash: int64 = str_search_last_byte(path, '/');
   if (slash < 0) {
     return str_copy(".");
   }
@@ -335,7 +335,7 @@ fn completion_sort_names(names: Vec*, kinds: Vec*) {
 }
 
 fn completion_drop_platform(name: string) -> string {
-  var dot: int64 = str_search_last_byte(name, 46);
+  var dot: int64 = str_search_last_byte(name, '.');
   var extension: string = str_substring_from(name, dot);
   if (dot > 0 && (str_equal(extension, ".linux") || str_equal(extension, ".windows") ||
                   str_equal(extension, ".macos") || str_equal(extension, ".metal"))) {
@@ -346,7 +346,7 @@ fn completion_drop_platform(name: string) -> string {
 }
 
 fn completion_add_entry(output: CompletionOutput*, name: string, kind: int64, is_std: bool) {
-  if (str_length(name) == 0 || str_char_at(name, 0) == 46 || str_equal(name, "build")) {
+  if (str_length(name) == 0 || str_char_at(name, 0) == '.' || str_equal(name, "build")) {
     return;
   }
 
@@ -406,12 +406,12 @@ fn completion_read_deps_file(output: CompletionOutput*, folder: string, relative
     }
 
     var line: string = str_strip(str_substring(buf_view(src), start, end));
-    var equals: int64 = str_search_byte(line, 61);
+    var equals: int64 = str_search_byte(line, '=');
     var name: string = str_strip(str_substring(line, 0, equals));
     var value: string = str_strip(str_substring_from(line, equals + 1));
-    var slash: int64 = str_search_byte(relative, 47);
+    var slash: int64 = str_search_byte(relative, '/');
     start = end + 1;
-    if (equals < 1 || str_char_at(line, 0) == 35 || str_length(value) == 0) {
+    if (equals < 1 || str_char_at(line, 0) == '#' || str_length(value) == 0) {
       continue;
     }
 
@@ -441,8 +441,8 @@ fn completion_add_deps(output: CompletionOutput*, path: string, relative: string
   var has_parent: bool = true;
   while (has_parent) {
     completion_read_deps_file(output, current, relative);
-    var slash: int64 = str_search_last_byte(current, 47);
-    has_parent = slash > 0 && !(slash == 2 && str_char_at(current, 1) == 58);
+    var slash: int64 = str_search_last_byte(current, '/');
+    has_parent = slash > 0 && !(slash == 2 && str_char_at(current, 1) == ':');
     if (has_parent) {
       current = str_substring(current, 0, slash);
     }
@@ -458,7 +458,7 @@ fn completion_add_imports(
   output: CompletionOutput*
 ) {
   var typed: string = str_substring(file->text, context->start, context->offset);
-  var folder_end: int64 = str_search_last_byte(typed, 47) + 1;
+  var folder_end: int64 = str_search_last_byte(typed, '/') + 1;
   var relative: string = str_substring(typed, 0, folder_end);
   var paths: Vec* = config_import_paths();
   var index: int64 = 0;
@@ -589,7 +589,7 @@ fn completion_write_parameters(
   label: string,
   tmp: Buf*
 ) -> int64 {
-  var start: int64 = str_search_byte(label, 40) + 1;
+  var start: int64 = str_search_byte(label, '(') + 1;
   var count: int64 = 0;
 
   if (decl->kind == KIND_VARIANT) {

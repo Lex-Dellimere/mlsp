@@ -87,7 +87,7 @@ fn decl_at_token(file: FileIndex*, token: int64) -> Declaration* {
     return field_or_none(member.declaration);
   }
 
-  if (resolver_punctuation_byte(file, before) == 64) {
+  if (resolver_punctuation_byte(file, before) == '@') {
     return 0;
   }
 
@@ -351,7 +351,7 @@ export fn resolve_visible(file: FileIndex*, offset: int64, out: Vec*) {
 
 fn open_call_paren(file: FileIndex*, start_token: int64, commas: int64*) -> int64 {
   var opener: int64 = resolver_enclosing_opener(file, start_token, commas);
-  if (opener >= 0 && resolver_punctuation_byte(file, opener) == 40) {
+  if (opener >= 0 && resolver_punctuation_byte(file, opener) == '(') {
     return opener;
   }
 

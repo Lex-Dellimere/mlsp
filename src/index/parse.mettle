@@ -106,7 +106,7 @@ fn word_index(word: string, list: string) -> int64 {
 
   while (word_start < len) {
     var word_end: int64 = word_start;
-    while (word_end < len && str_char_at(list, word_end) != 32) {
+    while (word_end < len && str_char_at(list, word_end) != ' ') {
       word_end = word_end + 1;
     }
 
@@ -130,12 +130,12 @@ fn continues_line(parser: Parser*, pos: int64) -> bool {
 
   var first: int32 = (int32)parser->text.chars[token->start];
   if (token->len == 1) {
-    return first == 43 || first == 45 || first == 47 || first == 37 || first == 38 ||
-      first == 124 || first == 94 || first == 60 || first == 61 || first == 46;
+    return first == '+' || first == '-' || first == '/' || first == '%' || first == '&' ||
+      first == '|' || first == '^' || first == '<' || first == '=' || first == '.';
   }
 
   var second: int32 = (int32)parser->text.chars[token->start + 1];
-  return !(first == 43 && second == 43) && !(first == 45 && second == 45);
+  return !(first == '+' && second == '+') && !(first == '-' && second == '-');
 }
 
 fn breaks_line(parser: Parser*, pos: int64) -> bool {
@@ -156,12 +156,12 @@ fn starts_item(parser: Parser*, pos: int64) -> bool {
   var next_is_name: bool = kind_at(parser, pos + 1) == TOKEN_IDENTIFIER;
 
   if (str_equal(word, "kernel")) {
-    return next_is_name || punctuation_byte(parser, pos + 1) == 40;
+    return next_is_name || punctuation_byte(parser, pos + 1) == '(';
   }
 
   if (str_equal(word, "type")) {
     return next_is_name &&
-           (punctuation_byte(parser, pos + 2) == 61 || punctuation_byte(parser, pos + 2) == 60);
+           (punctuation_byte(parser, pos + 2) == '=' || punctuation_byte(parser, pos + 2) == '<');
   }
 
   if (word_index(word, "rewrite theorem effect") >= 0) {
@@ -176,12 +176,12 @@ fn at_item_start(parser: Parser*, pos: int64) -> bool {
     return false;
   }
 
-  return punctuation_byte(parser, pos) == 64 || starts_item(parser, pos);
+  return punctuation_byte(parser, pos) == '@' || starts_item(parser, pos);
 }
 
 fn ends_header(parser: Parser*, pos: int64) -> bool {
   var byte: int32 = punctuation_byte(parser, pos);
-  if (byte == 123 || byte == 125 || byte == 59 || byte == 61) {
+  if (byte == '{' || byte == '}' || byte == ';' || byte == '=') {
     return true;
   }
 
@@ -257,7 +257,7 @@ fn attach_doc(parser: Parser*, decl: Declaration*, item_start: int64, item_end: 
   var after_end: int64 = raw_index_at(parser, item_end - 1) + 1;
   if (after_end < token_count && tokens[after_end].kind == TOKEN_PUNCTUATION &&
       tokens[after_end].newlines == 0 &&
-      parser->text.chars[tokens[after_end].start] == 44) {
+      parser->text.chars[tokens[after_end].start] == ',') {
     after_end = after_end + 1;
   }
 
@@ -340,7 +340,7 @@ fn type_end(parser: Parser*, start: int64) -> int64 {
 
   while (pos < top) {
     var byte: int32 = punctuation_byte(parser, pos);
-    if (byte == 123 || byte == 125 || byte == 59 || at_item_start(parser, pos)) {
+    if (byte == '{' || byte == '}' || byte == ';' || at_item_start(parser, pos)) {
       break;
     }
 
@@ -348,7 +348,7 @@ fn type_end(parser: Parser*, start: int64) -> int64 {
       break;
     }
 
-    if (paren_depth == 0 && angle_depth == 0 && (byte == 44 || byte == 61)) {
+    if (paren_depth == 0 && angle_depth == 0 && (byte == ',' || byte == '=')) {
       break;
     }
 
@@ -356,13 +356,13 @@ fn type_end(parser: Parser*, start: int64) -> int64 {
       break;
     }
 
-    if (byte == 40 || byte == 91) {
+    if (byte == '(' || byte == '[') {
       if (paren_depth < 16) {
         saved_angles[paren_depth] = angle_depth;
       }
 
       paren_depth = paren_depth + 1;
-    } else if (byte == 41 || byte == 93) {
+    } else if (byte == ')' || byte == ']') {
       if (paren_depth == 0) {
         break;
       }
@@ -371,9 +371,9 @@ fn type_end(parser: Parser*, start: int64) -> int64 {
       if (paren_depth < 16) {
         angle_depth = saved_angles[paren_depth];
       }
-    } else if (byte == 60 && kind_at(parser, pos - 1) == TOKEN_IDENTIFIER) {
+    } else if (byte == '<' && kind_at(parser, pos - 1) == TOKEN_IDENTIFIER) {
       angle_depth = angle_depth + 1;
-    } else if (byte == 62 && angle_depth > 0) {
+    } else if (byte == '>' && angle_depth > 0) {
       angle_depth = angle_depth - 1;
     }
 
@@ -395,19 +395,19 @@ fn expression_end(parser: Parser*, start: int64, span: int64) -> int64 {
     }
 
     if (pos > start && depth == 0 && breaks_line(parser, pos) &&
-        !(byte == 46 || is_punctuation_pair(parser, pos, 45, 62) || is_word(parser, pos, "else"))) {
+        !(byte == '.' || is_punctuation_pair(parser, pos, '-', '>') || is_word(parser, pos, "else"))) {
       return pos;
     }
 
-    if (byte == 40 || byte == 91 || byte == 123) {
+    if (byte == '(' || byte == '[' || byte == '{') {
       depth = depth + 1;
-    } else if (byte == 41 || byte == 93 || byte == 125) {
+    } else if (byte == ')' || byte == ']' || byte == '}') {
       if (depth == 0) {
         return pos;
       }
 
       depth = depth - 1;
-    } else if ((byte == 59 || byte == 44) && depth == 0) {
+    } else if ((byte == ';' || byte == ',') && depth == 0) {
       return pos;
     }
 
@@ -452,11 +452,11 @@ fn body_open(parser: Parser*, start: int64) -> int64 {
       return pos;
     }
 
-    if (byte == 40 || byte == 91) {
+    if (byte == '(' || byte == '[') {
       depth = depth + 1;
-    } else if ((byte == 41 || byte == 93) && depth > 0) {
+    } else if ((byte == ')' || byte == ']') && depth > 0) {
       depth = depth - 1;
-    } else if (depth == 0 && (byte == 123 || byte == 125 || byte == 59)) {
+    } else if (depth == 0 && (byte == '{' || byte == '}' || byte == ';')) {
       return pos;
     }
 
@@ -476,11 +476,11 @@ fn skip_item(parser: Parser*, start: int64, in_block: bool) -> int64 {
       return pos;
     }
 
-    if (byte == 40 || byte == 91 || byte == 123) {
+    if (byte == '(' || byte == '[' || byte == '{') {
       depth = depth + 1;
-    } else if (byte == 41 || byte == 93 || byte == 125) {
+    } else if (byte == ')' || byte == ']' || byte == '}') {
       if (depth == 0) {
-        if (in_block && byte == 125) {
+        if (in_block && byte == '}') {
           return pos;
         }
 
@@ -488,7 +488,7 @@ fn skip_item(parser: Parser*, start: int64, in_block: bool) -> int64 {
       }
 
       depth = depth - 1;
-    } else if (byte == 59 && depth == 0) {
+    } else if (byte == ';' && depth == 0) {
       return pos + 1;
     }
 
@@ -504,18 +504,18 @@ fn skip_item(parser: Parser*, start: int64, in_block: bool) -> int64 {
 fn skip_attributes(parser: Parser*, start: int64) -> int64 {
   var pos: int64 = start;
 
-  while (punctuation_byte(parser, pos) == 64) {
+  while (punctuation_byte(parser, pos) == '@') {
     pos = pos + 1;
     if (kind_at(parser, pos) == TOKEN_IDENTIFIER) {
       pos = pos + 1;
     }
 
-    if (punctuation_byte(parser, pos) == 33) {
+    if (punctuation_byte(parser, pos) == '!') {
       pos = pos + 1;
     }
 
-    if (punctuation_byte(parser, pos) == 40) {
-      pos = matching_end(parser, pos, 40, 41);
+    if (punctuation_byte(parser, pos) == '(') {
+      pos = matching_end(parser, pos, '(', ')');
     }
   }
 
@@ -529,15 +529,15 @@ fn parse_generics(parser: Parser*, start: int64, decl: Declaration*) -> int64 {
 
   while (pos < parser->count && angle_depth > 0) {
     var byte: int32 = punctuation_byte(parser, pos);
-    if (byte == 123 || byte == 125 || byte == 59 || at_item_start(parser, pos)) {
+    if (byte == '{' || byte == '}' || byte == ';' || at_item_start(parser, pos)) {
       return pos;
     }
 
-    if (byte == 60) {
+    if (byte == '<') {
       angle_depth = angle_depth + 1;
-    } else if (byte == 62) {
+    } else if (byte == '>') {
       angle_depth = angle_depth - 1;
-    } else if (byte == 44 && angle_depth == 1) {
+    } else if (byte == ',' && angle_depth == 1) {
       want_name = true;
     } else if (want_name && angle_depth == 1 && kind_at(parser, pos) == TOKEN_IDENTIFIER) {
       var generic: Declaration* = new_decl(parser, KIND_TYPE, pos);
@@ -568,7 +568,7 @@ fn parse_param(
   param->visible_start = open_offset;
 
   var after: int64 = pos + 2;
-  if (is_punctuation_pair(parser, after, 46, 46)) {
+  if (is_punctuation_pair(parser, after, '.', '.')) {
     after = after + 1;
   } else {
     after = type_end(parser, after);
@@ -587,15 +587,15 @@ fn parse_params(parser: Parser*, start: int64, fn_decl: Declaration*, out: Vec*)
 
   while (pos < parser->count) {
     var byte: int32 = punctuation_byte(parser, pos);
-    if (byte == 41) {
+    if (byte == ')') {
       return pos + 1;
     }
 
-    if (byte == 123 || byte == 125 || byte == 59 || at_item_start(parser, pos)) {
+    if (byte == '{' || byte == '}' || byte == ';' || at_item_start(parser, pos)) {
       return pos;
     }
 
-    if (kind_at(parser, pos) == TOKEN_IDENTIFIER && punctuation_byte(parser, pos + 1) == 58) {
+    if (kind_at(parser, pos) == TOKEN_IDENTIFIER && punctuation_byte(parser, pos + 1) == ':') {
       pos = parse_param(parser, pos, fn_decl, out, open_offset);
     } else {
       pos = pos + 1;
@@ -662,21 +662,21 @@ fn open_pending(parser: Parser*, offset: int64) {
 
 fn is_literal_brace(parser: Parser*, pos: int64) -> bool {
   var byte: int32 = punctuation_byte(parser, pos - 1);
-  if (pos <= 0 || !(byte == 61 || byte == 40 || byte == 44 || byte == 58 || byte == 91 ||
+  if (pos <= 0 || !(byte == '=' || byte == '(' || byte == ',' || byte == ':' || byte == '[' ||
       is_word(parser, pos - 1, "return"))) {
     return false;
   }
 
-  if (punctuation_byte(parser, pos + 1) == 125) {
+  if (punctuation_byte(parser, pos + 1) == '}') {
     return true;
   }
 
-  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, pos + 2) != 58) {
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, pos + 2) != ':') {
     return false;
   }
 
   return !(is_word(parser, pos + 3, "for") || is_word(parser, pos + 3, "while") ||
-    punctuation_byte(parser, pos + 3) == 123);
+    punctuation_byte(parser, pos + 3) == '{');
 }
 
 fn open_frame(parser: Parser*, pos: int64) {
@@ -728,13 +728,13 @@ fn close_frame(parser: Parser*, pos: int64) -> bool {
 
 fn scan_punctuation(parser: Parser*, pos: int64) -> bool {
   var byte: int32 = punctuation_byte(parser, pos);
-  if (byte == 123) {
+  if (byte == '{') {
     open_frame(parser, pos);
-  } else if (byte == 125) {
+  } else if (byte == '}') {
     return close_frame(parser, pos);
-  } else if (byte == 40 || byte == 91) {
+  } else if (byte == '(' || byte == '[') {
     parser->paren_depth = parser->paren_depth + 1;
-  } else if (byte == 41 || byte == 93) {
+  } else if (byte == ')' || byte == ']') {
     parser->paren_depth = parser->paren_depth - 1;
     if (parser->paren_depth < 0) {
       parser->paren_depth = 0;
@@ -744,7 +744,7 @@ fn scan_punctuation(parser: Parser*, pos: int64) -> bool {
     if (parser->in_for_header && parser->paren_depth == parser->for_header_depth) {
       parser->in_for_header = false;
     }
-  } else if (byte == 59 || byte == 44) {
+  } else if (byte == ';' || byte == ',') {
     flush_pending(parser, start_at(parser, pos), parser->paren_depth);
   }
 
@@ -770,7 +770,7 @@ fn parse_decl_type(
   after_name: int64
 ) -> int64 {
   var after: int64 = after_name;
-  if (punctuation_byte(parser, after) == 58) {
+  if (punctuation_byte(parser, after) == ':') {
     var end: int64 = type_end(parser, after + 1);
     decl->type_text = text_between(parser, after + 1, end);
     after = end;
@@ -802,7 +802,7 @@ fn parse_local(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
 
   var decl: Declaration* = bind_local(parser, KIND_LOCAL, pos, pos + 1, fn_decl);
   var after: int64 = parse_decl_type(parser, decl, pos, pos + 2);
-  if (punctuation_byte(parser, after) == 61) {
+  if (punctuation_byte(parser, after) == '=') {
     set_initializer(parser, decl, after, 1000);
   }
 
@@ -817,14 +817,14 @@ fn parse_local(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
 }
 
 fn parse_for(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
-  if (punctuation_byte(parser, pos + 1) == 40) {
+  if (punctuation_byte(parser, pos + 1) == '(') {
     parser->in_for_header = true;
     parser->for_header_depth = parser->paren_depth;
     return pos + 1;
   }
 
   var after: int64 = pos + 2;
-  if (punctuation_byte(parser, after) == 58) {
+  if (punctuation_byte(parser, after) == ':') {
     after = type_end(parser, after + 1);
   }
 
@@ -840,13 +840,13 @@ fn parse_for(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
 
 fn parse_case(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
   var after: int64 = pos + 2;
-  while (punctuation_byte(parser, after) == 46 && kind_at(parser, after + 1) == TOKEN_IDENTIFIER) {
+  while (punctuation_byte(parser, after) == '.' && kind_at(parser, after + 1) == TOKEN_IDENTIFIER) {
     after = after + 2;
   }
 
-  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after) != 40 ||
-      kind_at(parser, after + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after + 2) != 41 ||
-      punctuation_byte(parser, after + 3) != 58) {
+  if (kind_at(parser, pos + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after) != '(' ||
+      kind_at(parser, after + 1) != TOKEN_IDENTIFIER || punctuation_byte(parser, after + 2) != ')' ||
+      punctuation_byte(parser, after + 3) != ':') {
     return pos + 1;
   }
 
@@ -856,7 +856,7 @@ fn parse_case(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
 
   var decl: Declaration* = bind_local(parser, KIND_LOCAL, after + 1, after + 1, fn_decl);
   decl->signature = decl->name;
-  if (punctuation_byte(parser, after + 4) == 123) {
+  if (punctuation_byte(parser, after + 4) == '{') {
     add_pending(parser, decl, parser->frame_count, parser->paren_depth);
   } else {
     decl->visible_start = end_at(parser, after + 3);
@@ -872,8 +872,8 @@ fn parse_lambda(parser: Parser*, pos: int64, fn_decl: Declaration*) -> int64 {
     after = after + 1;
   }
 
-  if (punctuation_byte(parser, after) != 40 || kind_at(parser, after + 1) != TOKEN_IDENTIFIER ||
-      punctuation_byte(parser, after + 2) != 58) {
+  if (punctuation_byte(parser, after) != '(' || kind_at(parser, after + 1) != TOKEN_IDENTIFIER ||
+      punctuation_byte(parser, after + 2) != ':') {
     return pos + 1;
   }
 
@@ -963,8 +963,8 @@ fn scan_body(
 
 fn parse_expression_body(parser: Parser*, start: int64, decl: Declaration*) -> int64 {
   var pos: int64 = start + 1;
-  if (kind_at(parser, pos) == TOKEN_STRING && (punctuation_byte(parser, pos + 1) == 59 ||
-      punctuation_byte(parser, pos + 1) == 123 || pos + 1 >= parser->count ||
+  if (kind_at(parser, pos) == TOKEN_STRING && (punctuation_byte(parser, pos + 1) == ';' ||
+      punctuation_byte(parser, pos + 1) == '{' || pos + 1 >= parser->count ||
       breaks_line(parser, pos + 1))) {
     pos = pos + 1;
   } else {
@@ -977,7 +977,7 @@ fn parse_expression_body(parser: Parser*, start: int64, decl: Declaration*) -> i
     }
   }
 
-  if (punctuation_byte(parser, pos) == 59) {
+  if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -993,8 +993,8 @@ fn parse_fn(
   parent: Declaration*
 ) -> int64 {
   var pos: int64 = start + 1;
-  if (is_word(parser, start, "kernel") && punctuation_byte(parser, pos) == 40) {
-    pos = matching_end(parser, pos, 40, 41);
+  if (is_word(parser, start, "kernel") && punctuation_byte(parser, pos) == '(') {
+    pos = matching_end(parser, pos, '(', ')');
   }
 
   if (kind_at(parser, pos) != TOKEN_IDENTIFIER) {
@@ -1007,15 +1007,15 @@ fn parse_fn(
   set_name(parser, decl, pos);
   pos = pos + 1;
 
-  if (punctuation_byte(parser, pos) == 60 && kind != KIND_METHOD) {
+  if (punctuation_byte(parser, pos) == '<' && kind != KIND_METHOD) {
     pos = parse_generics(parser, pos, decl);
   }
 
-  if (punctuation_byte(parser, pos) == 40) {
+  if (punctuation_byte(parser, pos) == '(') {
     pos = parse_params(parser, pos, decl, decl->params);
   }
 
-  if (is_punctuation_pair(parser, pos, 45, 62) || punctuation_byte(parser, pos) == 58) {
+  if (is_punctuation_pair(parser, pos, '-', '>') || punctuation_byte(parser, pos) == ':') {
     var after: int64 = type_end(parser, pos + 1);
     decl->type_text = text_between(parser, pos + 1, after);
     pos = after;
@@ -1024,13 +1024,13 @@ fn parse_fn(
   pos = header_end(parser, pos);
   decl->signature = str_substring(parser->text, decl->start, end_at(parser, pos - 1));
 
-  if (punctuation_byte(parser, pos) == 123) {
+  if (punctuation_byte(parser, pos) == '{') {
     decl->body_start = start_at(parser, pos);
     pos = scan_body(parser, pos, parser->count, decl, true);
     decl->body_end = end_at(parser, pos - 1);
-  } else if (punctuation_byte(parser, pos) == 61) {
+  } else if (punctuation_byte(parser, pos) == '=') {
     pos = parse_expression_body(parser, pos, decl);
-  } else if (punctuation_byte(parser, pos) == 59) {
+  } else if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -1043,11 +1043,11 @@ fn parse_field(parser: Parser*, item_start: int64, pos: int64, struct_decl: Decl
   set_name(parser, field, pos);
   field->parent = struct_decl;
   var after: int64 = parse_decl_type(parser, field, pos, pos + 1);
-  if (punctuation_byte(parser, after) == 61) {
+  if (punctuation_byte(parser, after) == '=') {
     after = expression_end(parser, after + 1, parser->count);
   }
 
-  if (punctuation_byte(parser, after) == 59) {
+  if (punctuation_byte(parser, after) == ';') {
     after = after + 1;
   }
 
@@ -1061,17 +1061,17 @@ fn parse_variant(parser: Parser*, pos: int64, enum_decl: Declaration*) -> int64 
   variant->parent = enum_decl;
 
   var after: int64 = pos + 1;
-  if (punctuation_byte(parser, after) == 40) {
+  if (punctuation_byte(parser, after) == '(') {
     var end: int64 = type_end(parser, after + 1);
     variant->type_text = text_between(parser, after + 1, end);
     after = end;
-    if (punctuation_byte(parser, after) == 41) {
+    if (punctuation_byte(parser, after) == ')') {
       after = after + 1;
     }
   }
 
   variant->signature = text_between(parser, pos, after);
-  if (punctuation_byte(parser, after) == 61) {
+  if (punctuation_byte(parser, after) == '=') {
     after = expression_end(parser, after + 1, parser->count);
   }
 
@@ -1093,7 +1093,7 @@ fn parse_member(parser: Parser*, pos: int64, container: Declaration*) -> int64 {
   }
 
   if (container->kind == KIND_STRUCT && kind_at(parser, after_attributes) == TOKEN_IDENTIFIER &&
-      punctuation_byte(parser, after_attributes + 1) == 58) {
+      punctuation_byte(parser, after_attributes + 1) == ':') {
     return parse_field(parser, pos, after_attributes, container);
   }
 
@@ -1110,7 +1110,7 @@ fn parse_container_body(parser: Parser*, open_brace: int64, container: Declarati
 
   while (pos < parser->count) {
     var byte: int32 = punctuation_byte(parser, pos);
-    if (byte == 125) {
+    if (byte == '}') {
       return pos + 1;
     }
 
@@ -1119,7 +1119,7 @@ fn parse_container_body(parser: Parser*, open_brace: int64, container: Declarati
     }
 
     var next_pos: int64 = pos + 1;
-    if (byte != 59 && byte != 44) {
+    if (byte != ';' && byte != ',') {
       next_pos = parse_member(parser, pos, container);
     }
 
@@ -1185,15 +1185,15 @@ fn parse_container(
   }
 
   var pos: int64 = start + 2;
-  if (punctuation_byte(parser, pos) == 60) {
+  if (punctuation_byte(parser, pos) == '<') {
     pos = parse_generics(parser, pos, decl);
   }
 
   decl->signature = text_between(parser, item_start, pos);
   pos = header_end(parser, pos);
-  if (punctuation_byte(parser, pos) == 123) {
+  if (punctuation_byte(parser, pos) == '{') {
     pos = parse_container_body(parser, pos, decl);
-  } else if (punctuation_byte(parser, pos) == 59) {
+  } else if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -1224,9 +1224,9 @@ fn parse_impl(parser: Parser*, item_start: int64, start: int64, exported: bool) 
 
   decl->signature = text_between(parser, item_start, pos);
   pos = header_end(parser, pos);
-  if (punctuation_byte(parser, pos) == 123) {
+  if (punctuation_byte(parser, pos) == '{') {
     pos = parse_container_body(parser, pos, decl);
-  } else if (punctuation_byte(parser, pos) == 59) {
+  } else if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -1261,13 +1261,13 @@ fn parse_var(
   }
 
   var after: int64 = parse_decl_type(parser, decl, item_start, pos + 1);
-  if (punctuation_byte(parser, after) == 61 && decl_kind == KIND_EXTERN_VARIABLE) {
+  if (punctuation_byte(parser, after) == '=' && decl_kind == KIND_EXTERN_VARIABLE) {
     after = after + 2;
-  } else if (punctuation_byte(parser, after) == 61) {
+  } else if (punctuation_byte(parser, after) == '=') {
     after = set_initializer(parser, decl, after, parser->count);
   }
 
-  if (punctuation_byte(parser, after) == 59) {
+  if (punctuation_byte(parser, after) == ';') {
     after = after + 1;
   }
 
@@ -1281,7 +1281,7 @@ fn parse_extern(parser: Parser*, item_start: int64, start: int64, exported: bool
     return parse_fn(parser, item_start, pos, exported, KIND_EXTERN_FUNCTION, 0);
   }
 
-  if (is_word(parser, pos, "var") || punctuation_byte(parser, pos + 1) == 58) {
+  if (is_word(parser, pos, "var") || punctuation_byte(parser, pos + 1) == ':') {
     return parse_var(parser, item_start, pos, exported, KIND_EXTERN_VARIABLE);
   }
 
@@ -1295,11 +1295,11 @@ fn parse_type_decl(parser: Parser*, item_start: int64, start: int64, exported: b
   }
 
   var pos: int64 = start + 2;
-  if (punctuation_byte(parser, pos) == 60) {
+  if (punctuation_byte(parser, pos) == '<') {
     pos = parse_generics(parser, pos, decl);
   }
 
-  if (punctuation_byte(parser, pos) == 61) {
+  if (punctuation_byte(parser, pos) == '=') {
     var end: int64 = type_end(parser, pos + 1);
     decl->type_text = text_between(parser, pos + 1, end);
     pos = end;
@@ -1310,7 +1310,7 @@ fn parse_type_decl(parser: Parser*, item_start: int64, start: int64, exported: b
     pos = expression_end(parser, pos + 1, parser->count);
   }
 
-  if (punctuation_byte(parser, pos) == 59) {
+  if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -1331,11 +1331,11 @@ fn parse_rule(
   }
 
   var pos: int64 = start + 2;
-  if (punctuation_byte(parser, pos) == 40) {
+  if (punctuation_byte(parser, pos) == '(') {
     pos = parse_params(parser, pos, decl, decl->params);
   }
 
-  if (is_punctuation_pair(parser, pos, 45, 62)) {
+  if (is_punctuation_pair(parser, pos, '-', '>')) {
     var end: int64 = type_end(parser, pos + 1);
     decl->type_text = text_between(parser, pos + 1, end);
     pos = end;
@@ -1343,16 +1343,16 @@ fn parse_rule(
 
   pos = body_open(parser, pos);
   decl->signature = str_substring(parser->text, decl->start, end_at(parser, pos - 1));
-  if (punctuation_byte(parser, pos) == 123) {
-    pos = matching_end(parser, pos, 123, 125);
-  } else if (punctuation_byte(parser, pos) == 59) {
+  if (punctuation_byte(parser, pos) == '{') {
+    pos = matching_end(parser, pos, '{', '}');
+  } else if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
   if (is_word(parser, pos, "by")) {
     pos = skip_item(parser, pos, false);
-  } else if (is_word(parser, pos, "proof") && punctuation_byte(parser, pos + 1) == 123) {
-    pos = matching_end(parser, pos + 1, 123, 125);
+  } else if (is_word(parser, pos, "proof") && punctuation_byte(parser, pos + 1) == '{') {
+    pos = matching_end(parser, pos + 1, '{', '}');
   }
 
   finish_decl(parser, decl, item_start, pos, 0);
@@ -1363,9 +1363,9 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
   var pos: int64 = start + 1;
   var open_brace: int64 = -1;
 
-  if (punctuation_byte(parser, pos) == 123) {
+  if (punctuation_byte(parser, pos) == '{') {
     open_brace = pos;
-    pos = matching_end(parser, pos, 123, 125);
+    pos = matching_end(parser, pos, '{', '}');
     if (is_word(parser, pos, "from")) {
       pos = pos + 1;
     }
@@ -1386,7 +1386,7 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
   import_entry->path = str_substring(parser->text, import_entry->str_start + 1, path_end);
 
   var index: int64 = open_brace + 1;
-  while (open_brace >= 0 && index < pos && punctuation_byte(parser, index) != 125) {
+  while (open_brace >= 0 && index < pos && punctuation_byte(parser, index) != '}') {
     if (kind_at(parser, index) == TOKEN_IDENTIFIER) {
       var name_decl: Declaration* = new_decl(parser, KIND_VARIABLE, index);
       set_name(parser, name_decl, index);
@@ -1408,7 +1408,7 @@ fn parse_import(parser: Parser*, start: int64) -> int64 {
     pos = pos + 2;
   }
 
-  if (punctuation_byte(parser, pos) == 59) {
+  if (punctuation_byte(parser, pos) == ';') {
     pos = pos + 1;
   }
 
@@ -1421,7 +1421,7 @@ fn parse_comptime(parser: Parser*, start: int64, pos: int64) -> int64 {
   }
 
   var brace: int64 = body_open(parser, pos + 2);
-  if (punctuation_byte(parser, brace) == 123) {
+  if (punctuation_byte(parser, brace) == '{') {
     return brace + 1;
   }
 
@@ -1483,17 +1483,17 @@ fn split_method_name(decl: Declaration*, types: Map*) {
   var index: int64 = len - 2;
 
   while (index >= 1 && cut < 0) {
-    if (str_char_at(base, index) == 95 && map_has(types, str_substring(base, 0, index))) {
+    if (str_char_at(base, index) == '_' && map_has(types, str_substring(base, 0, index))) {
       cut = index;
     }
 
     index = index - 1;
   }
 
-  var capitalized: bool = len > 2 && str_char_at(base, 0) >= 65 && str_char_at(base, 0) <= 90;
+  var capitalized: bool = len > 2 && str_char_at(base, 0) >= 'A' && str_char_at(base, 0) <= 'Z';
   index = 1;
   while (capitalized && cut < 0 && index < len - 1) {
-    if (str_char_at(base, index) == 95) {
+    if (str_char_at(base, index) == '_') {
       cut = index;
     }
 

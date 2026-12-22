@@ -77,7 +77,7 @@ export fn config_in_workspace(path: string) -> bool {
     var root: string = *(string*)vec_get(roots, index);
     if (str_length(path) >= str_length(root) &&
         sys_path_equal(str_substring(path, 0, str_length(root)), root) &&
-        (str_length(path) == str_length(root) || str_char_at(path, str_length(root)) == 47)) {
+        (str_length(path) == str_length(root) || str_char_at(path, str_length(root)) == '/')) {
       return true;
     }
 
@@ -121,9 +121,9 @@ fn search_path(name: string) -> string {
 }
 
 fn dir_of(path: string) -> string {
-  var slash: int64 = str_search_last_byte(path, 47);
-  if (str_search_last_byte(path, 92) > slash) {
-    slash = str_search_last_byte(path, 92);
+  var slash: int64 = str_search_last_byte(path, '/');
+  if (str_search_last_byte(path, '\\') > slash) {
+    slash = str_search_last_byte(path, '\\');
   }
 
   if (slash <= 0) {
@@ -242,7 +242,7 @@ export fn config_set_compiler(given: string) {
     compiler = str_copy("mettle");
   }
 
-  if (str_search_byte(compiler, 47) < 0 && str_search_byte(compiler, 92) < 0) {
+  if (str_search_byte(compiler, '/') < 0 && str_search_byte(compiler, '\\') < 0) {
     var executable: string = sys_exe_name(compiler);
     var found: string = search_path(executable);
     str_free(executable);

@@ -8,7 +8,7 @@ export fn resolver_is_one_of(word: string, list: string) -> bool {
 
   while (word_start < length) {
     var word_end: int64 = word_start;
-    while (word_end < length && str_char_at(list, word_end) != 32) {
+    while (word_end < length && str_char_at(list, word_end) != ' ') {
       word_end = word_end + 1;
     }
 
@@ -127,11 +127,11 @@ export fn resolver_previous_token(file: FileIndex*, token: int64) -> int64 {
 }
 
 export fn resolver_bracket_delta(byte: int32) -> int64 {
-  if (byte == 40 || byte == 91 || byte == 123) {
+  if (byte == '(' || byte == '[' || byte == '{') {
     return 1;
   }
 
-  if (byte == 41 || byte == 93 || byte == 125) {
+  if (byte == ')' || byte == ']' || byte == '}') {
     return -1;
   }
 
@@ -182,9 +182,9 @@ export fn resolver_matching_string_piece(
 export fn resolver_is_type_token(file: FileIndex*, token: int64) -> bool {
   var kind: int32 = resolver_token_kind(file, token);
   var byte: int32 = resolver_punctuation_byte(file, token);
-  return kind == TOKEN_IDENTIFIER || kind == TOKEN_NUMBER || byte == 42 || byte == 91 ||
-      byte == 93 || byte == 44 || byte == 46 || byte == 40 || byte == 41 ||
-      resolver_punctuation_pair(file, token, 45, 62);
+  return kind == TOKEN_IDENTIFIER || kind == TOKEN_NUMBER || byte == '*' || byte == '[' ||
+      byte == ']' || byte == ',' || byte == '.' || byte == '(' || byte == ')' ||
+      resolver_punctuation_pair(file, token, '-', '>');
 }
 
 export fn resolver_matching_angle(
@@ -199,9 +199,9 @@ export fn resolver_matching_angle(
 
   while (current != limit && steps < 64) {
     var byte: int32 = resolver_punctuation_byte(file, current);
-    if (byte == 60) {
+    if (byte == '<') {
       depth = depth + step;
-    } else if (byte == 62) {
+    } else if (byte == '>') {
       depth = depth - step;
     } else if (!resolver_is_type_token(file, current)) {
       return -1;
@@ -221,7 +221,7 @@ export fn resolver_matching_angle(
 export fn resolver_generic_call_close(file: FileIndex*, open_angle: int64, limit: int64) -> int64 {
   var close_angle: int64 = resolver_matching_angle(file, open_angle, 1, limit);
   if (close_angle >= 0 &&
-      resolver_punctuation_byte(file, resolver_next_token(file, close_angle)) == 40) {
+      resolver_punctuation_byte(file, resolver_next_token(file, close_angle)) == '(') {
     return close_angle;
   }
 
@@ -240,8 +240,8 @@ export fn resolver_generic_open(file: FileIndex*, close_angle: int64) -> int64 {
 
 fn is_return_arrow(file: FileIndex*, token: int64) -> bool {
   var close_paren: int64 = resolver_previous_token(file, token);
-  if (!resolver_punctuation_pair(file, token, 45, 62) ||
-      resolver_punctuation_byte(file, close_paren) != 41) {
+  if (!resolver_punctuation_pair(file, token, '-', '>') ||
+      resolver_punctuation_byte(file, close_paren) != ')') {
     return false;
   }
 
@@ -249,7 +249,7 @@ fn is_return_arrow(file: FileIndex*, token: int64) -> bool {
     file,
     resolver_matching_bracket(file, close_paren, -1, -1)
   );
-  if (resolver_punctuation_byte(file, name_token) == 62) {
+  if (resolver_punctuation_byte(file, name_token) == '>') {
     name_token = resolver_previous_token(file, resolver_generic_open(file, name_token));
   }
 
@@ -261,8 +261,8 @@ fn is_return_arrow(file: FileIndex*, token: int64) -> bool {
 }
 
 export fn resolver_is_member_dot(file: FileIndex*, token: int64) -> bool {
-  return resolver_punctuation_byte(file, token) == 46 ||
-      (resolver_punctuation_pair(file, token, 45, 62) && !is_return_arrow(file, token));
+  return resolver_punctuation_byte(file, token) == '.' ||
+      (resolver_punctuation_pair(file, token, '-', '>') && !is_return_arrow(file, token));
 }
 
 export fn resolver_token_floor(file: FileIndex*, offset: int64) -> int64 {
@@ -306,9 +306,9 @@ export fn resolver_identifier_at(file: FileIndex*, offset: int64) -> int64 {
 export fn resolver_callee_token(file: FileIndex*, open_paren: int64) -> int64 {
   var token: int64 = resolver_previous_token(file, open_paren);
   var byte: int32 = resolver_punctuation_byte(file, token);
-  if (byte == 62 && resolver_generic_open(file, token) >= 0) {
+  if (byte == '>' && resolver_generic_open(file, token) >= 0) {
     token = resolver_previous_token(file, resolver_generic_open(file, token));
-  } else if (byte != 41 && byte != 93 &&
+  } else if (byte != ')' && byte != ']' &&
              (resolver_token_kind(file, token) != TOKEN_IDENTIFIER ||
                  resolver_is_control_word(resolver_token_text(file, token)))) {
     return -1;
@@ -326,7 +326,7 @@ export fn resolver_chain_start(file: FileIndex*, dot: int64) -> int64 {
     var before: int64 = resolver_previous_token(file, current);
     var opener: int64 = -1;
 
-    if (byte == 41 || byte == 93) {
+    if (byte == ')' || byte == ']') {
       opener = resolver_matching_bracket(file, current, -1, -1);
       before = resolver_callee_token(file, opener);
     }
@@ -340,7 +340,7 @@ export fn resolver_chain_start(file: FileIndex*, dot: int64) -> int64 {
       return resolver_matching_string_piece(file, current, -1, -1);
     } else if (opener >= 0 && before >= 0) {
       current = before;
-    } else if (opener >= 0 && byte == 41) {
+    } else if (opener >= 0 && byte == ')') {
       return opener;
     } else {
       return -1;
@@ -355,16 +355,16 @@ export fn resolver_is_literal_brace(file: FileIndex*, brace: int64) -> bool {
   var byte: int32 = resolver_punctuation_byte(file, before);
   var inner: int64 = resolver_next_token(file, brace);
   var after_colon: int64 = resolver_next_token(file, resolver_next_token(file, inner));
-  var value_position: bool = byte == 61 || byte == 40 || byte == 44 ||
-      byte == 91 || byte == 58 || resolver_is_word(file, before, "return");
+  var value_position: bool = byte == '=' || byte == '(' || byte == ',' ||
+      byte == '[' || byte == ':' || resolver_is_word(file, before, "return");
 
-  if (resolver_punctuation_byte(file, brace) != 123 || !value_position) {
+  if (resolver_punctuation_byte(file, brace) != '{' || !value_position) {
     return false;
   }
 
-  return resolver_punctuation_byte(file, inner) == 125 ||
+  return resolver_punctuation_byte(file, inner) == '}' ||
       (resolver_token_kind(file, inner) == TOKEN_IDENTIFIER &&
-          resolver_punctuation_byte(file, resolver_next_token(file, inner)) == 58 &&
+          resolver_punctuation_byte(file, resolver_next_token(file, inner)) == ':' &&
           !resolver_is_word(file, after_colon, "for") &&
           !resolver_is_word(file, after_colon, "while"));
 }
@@ -372,8 +372,8 @@ export fn resolver_is_literal_brace(file: FileIndex*, brace: int64) -> bool {
 export fn resolver_is_literal_label(file: FileIndex*, token: int64) -> bool {
   var before_byte: int32 = resolver_punctuation_byte(file, resolver_previous_token(file, token));
   return resolver_token_kind(file, token) == TOKEN_IDENTIFIER &&
-      resolver_punctuation_byte(file, resolver_next_token(file, token)) == 58 &&
-      (before_byte == 123 || before_byte == 44);
+      resolver_punctuation_byte(file, resolver_next_token(file, token)) == ':' &&
+      (before_byte == '{' || before_byte == ',');
 }
 
 export fn resolver_enclosing_opener(file: FileIndex*, start_token: int64, commas: int64*) -> int64 {
@@ -389,12 +389,12 @@ export fn resolver_enclosing_opener(file: FileIndex*, start_token: int64, commas
       current = resolver_matching_string_piece(file, current, -1, -1);
     } else if ((kind == TOKEN_STRING_BEGIN || kind == TOKEN_STRING_MIDDLE) && depth == 0) {
       return -1;
-    } else if (depth == 0 && (byte == 40 || byte == 91 || byte == 123)) {
+    } else if (depth == 0 && (byte == '(' || byte == '[' || byte == '{')) {
       *commas = comma_count;
       return current;
-    } else if (depth == 0 && byte == 59) {
+    } else if (depth == 0 && byte == ';') {
       return -1;
-    } else if (byte == 44 && depth == 0) {
+    } else if (byte == ',' && depth == 0) {
       comma_count = comma_count + 1;
     } else {
       depth = depth - resolver_bracket_delta(byte);

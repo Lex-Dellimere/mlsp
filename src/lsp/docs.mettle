@@ -26,16 +26,16 @@ fn docs_init() {
 }
 
 fn hex_digit(code: int32) -> int32 {
-  if (code >= 48 && code <= 57) {
-    return code - 48;
+  if (code >= '0' && code <= '9') {
+    return code - '0';
   }
 
-  if (code >= 97 && code <= 102) {
-    return code - 87;
+  if (code >= 'a' && code <= 'f') {
+    return code - 'a' + 10;
   }
 
-  if (code >= 65 && code <= 70) {
-    return code - 55;
+  if (code >= 'A' && code <= 'F') {
+    return code - 'A' + 10;
   }
 
   return -1;
@@ -53,7 +53,7 @@ export fn uri_to_path(uri: string) -> string {
 
   while (index < length) {
     var code: int32 = str_char_at(rest, index);
-    if (code == 37 && index + 2 < length) {
+    if (code == '%' && index + 2 < length) {
       var high: int32 = hex_digit(str_char_at(rest, index + 1));
       var low: int32 = hex_digit(str_char_at(rest, index + 2));
       if (high >= 0 && low >= 0) {
@@ -69,9 +69,9 @@ export fn uri_to_path(uri: string) -> string {
 
   var raw: string = buf_view(buf);
   if (sys_is_windows()) {
-    if (str_length(raw) >= 3 && str_char_at(raw, 0) == 47 && str_char_at(raw, 2) == 58) {
+    if (str_length(raw) >= 3 && str_char_at(raw, 0) == '/' && str_char_at(raw, 2) == ':') {
       raw = str_substring_from(raw, 1);
-    } else if (str_length(raw) > 0 && str_char_at(raw, 0) != 47) {
+    } else if (str_length(raw) > 0 && str_char_at(raw, 0) != '/') {
       var unc: string = str_concat("//", raw);
       var unc_path: string = sys_norm_path(unc);
       str_free(unc);
@@ -86,7 +86,7 @@ export fn uri_to_path(uri: string) -> string {
 }
 
 fn uri_keep(code: int32) -> bool {
-  return char_is_identifier(code) || code == 47 || code == 46 || code == 45 || code == 126;
+  return char_is_identifier(code) || code == '/' || code == '.' || code == '-' || code == '~';
 }
 
 export fn path_to_uri(path: string) -> string {
@@ -102,10 +102,10 @@ export fn path_to_uri(path: string) -> string {
   var length: int64 = (int64)normal.length;
 
   if (sys_is_windows()) {
-    if (length >= 2 && str_char_at(normal, 1) == 58) {
-      buf_byte(buf, 47);
+    if (length >= 2 && str_char_at(normal, 1) == ':') {
+      buf_byte(buf, '/');
       buf_byte(buf, str_char_at(normal, 0));
-      buf_byte(buf, 58);
+      buf_byte(buf, ':');
       index = 2;
     } else if (str_has_prefix(normal, "//")) {
       index = 2;
@@ -117,7 +117,7 @@ export fn path_to_uri(path: string) -> string {
     if (uri_keep(code)) {
       buf_byte(buf, code);
     } else {
-      buf_byte(buf, 37);
+      buf_byte(buf, '%');
       buf_byte(buf, (int32)"0123456789ABCDEF".chars[code >> 4]);
       buf_byte(buf, (int32)"0123456789ABCDEF".chars[code & 15]);
     }
@@ -137,8 +137,8 @@ fn path_key(path: string) -> string {
     var index: int64 = 0;
     while (index < str_length(key)) {
       var code: int32 = str_char_at(key, index);
-      if (code >= 65 && code <= 90) {
-        key.chars[index] = (uint8)(code + 32);
+      if (code >= 'A' && code <= 'Z') {
+        key.chars[index] = (uint8)(code + ('a' - 'A'));
       }
 
       index = index + 1;

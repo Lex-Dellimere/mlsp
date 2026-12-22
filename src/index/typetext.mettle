@@ -34,7 +34,7 @@ fn type_head_start(text: string) -> int64 {
 
   while (steps < 16) {
     offset = skip_space(text, offset);
-    if (offset < str_length(text) && str_char_at(text, offset) == 40) {
+    if (offset < str_length(text) && str_char_at(text, offset) == '(') {
       offset = offset + 1;
     } else if (offset >= str_length(text) || !char_is_letter(str_char_at(text, offset))) {
       return -1;
@@ -75,9 +75,9 @@ fn closing_angle_offset(text: string, open_angle: int64) -> int64 {
 
   while (offset < str_length(text)) {
     var byte: int32 = str_char_at(text, offset);
-    if (byte == 60) {
+    if (byte == '<') {
       depth = depth + 1;
-    } else if (byte == 62 && !(offset > 0 && str_char_at(text, offset - 1) == 45)) {
+    } else if (byte == '>' && !(offset > 0 && str_char_at(text, offset - 1) == '-')) {
       depth = depth - 1;
     }
 
@@ -93,7 +93,7 @@ fn closing_angle_offset(text: string, open_angle: int64) -> int64 {
 
 export fn resolver_generic_arguments(text: string) -> string {
   var open_angle: int64 = resolver_after_type_head(text);
-  if (open_angle >= str_length(text) || str_char_at(text, open_angle) != 60) {
+  if (open_angle >= str_length(text) || str_char_at(text, open_angle) != '<') {
     return "";
   }
 
@@ -102,7 +102,7 @@ export fn resolver_generic_arguments(text: string) -> string {
 
 export fn resolver_type_suffix(text: string) -> string {
   var cut: int64 = resolver_after_type_head(text);
-  if (cut < str_length(text) && str_char_at(text, cut) == 60) {
+  if (cut < str_length(text) && str_char_at(text, cut) == '<') {
     cut = closing_angle_offset(text, cut) + 1;
   }
 
@@ -116,22 +116,22 @@ fn nth_argument(list: string, position: int64) -> string {
   var offset: int64 = 0;
 
   while (offset <= str_length(list)) {
-    var byte: int32 = 44;
+    var byte: int32 = ',';
     if (offset < str_length(list)) {
       byte = str_char_at(list, offset);
     }
 
-    if (byte == 44 && (depth <= 0 || offset == str_length(list))) {
+    if (byte == ',' && (depth <= 0 || offset == str_length(list))) {
       if (count == position) {
         return str_strip(str_substring(list, part_start, offset));
       }
 
       count = count + 1;
       part_start = offset + 1;
-    } else if (byte == 60 || byte == 40 || byte == 91) {
+    } else if (byte == '<' || byte == '(' || byte == '[') {
       depth = depth + 1;
-    } else if ((byte == 62 && !(offset > 0 && str_char_at(list, offset - 1) == 45)) ||
-               byte == 41 || byte == 93) {
+    } else if ((byte == '>' && !(offset > 0 && str_char_at(list, offset - 1) == '-')) ||
+               byte == ')' || byte == ']') {
       depth = depth - 1;
     }
 
@@ -144,8 +144,8 @@ fn nth_argument(list: string, position: int64) -> string {
 export fn resolver_has_layer(text: string) -> bool {
   var trimmed: string = str_strip(text);
   return str_length(trimmed) > 0 &&
-      (str_char_at(trimmed, str_length(trimmed) - 1) == 42 ||
-          str_char_at(trimmed, str_length(trimmed) - 1) == 93);
+      (str_char_at(trimmed, str_length(trimmed) - 1) == '*' ||
+          str_char_at(trimmed, str_length(trimmed) - 1) == ']');
 }
 
 export fn resolver_peel_layer(text: string) -> string {
@@ -153,14 +153,14 @@ export fn resolver_peel_layer(text: string) -> string {
   var offset: int64 = str_length(trimmed) - 1;
   var depth: int64 = 0;
 
-  if (offset >= 0 && str_char_at(trimmed, offset) == 42) {
+  if (offset >= 0 && str_char_at(trimmed, offset) == '*') {
     return str_strip(str_substring(trimmed, 0, offset));
   }
 
-  while (offset >= 0 && str_char_at(trimmed, str_length(trimmed) - 1) == 93) {
-    if (str_char_at(trimmed, offset) == 93) {
+  while (offset >= 0 && str_char_at(trimmed, str_length(trimmed) - 1) == ']') {
+    if (str_char_at(trimmed, offset) == ']') {
       depth = depth + 1;
-    } else if (str_char_at(trimmed, offset) == 91) {
+    } else if (str_char_at(trimmed, offset) == '[') {
       depth = depth - 1;
     }
 
@@ -176,7 +176,7 @@ export fn resolver_peel_layer(text: string) -> string {
 
 export fn resolver_strip_pointers(text: string) -> string {
   var trimmed: string = str_strip(text);
-  while (str_length(trimmed) > 0 && str_char_at(trimmed, str_length(trimmed) - 1) == 42) {
+  while (str_length(trimmed) > 0 && str_char_at(trimmed, str_length(trimmed) - 1) == '*') {
     trimmed = str_strip(str_substring(trimmed, 0, str_length(trimmed) - 1));
   }
 
@@ -201,9 +201,9 @@ export fn resolver_function_return(text: string) -> string {
   var offset: int64 = resolver_after_type_head(text);
 
   while (offset < str_length(text)) {
-    if (str_char_at(text, offset) == 40) {
+    if (str_char_at(text, offset) == '(') {
       depth = depth + 1;
-    } else if (str_char_at(text, offset) == 41) {
+    } else if (str_char_at(text, offset) == ')') {
       depth = depth - 1;
     }
 
@@ -215,8 +215,8 @@ export fn resolver_function_return(text: string) -> string {
   }
 
   offset = skip_space(text, offset + 1);
-  if (offset + 1 >= str_length(text) || str_char_at(text, offset) != 45 ||
-      str_char_at(text, offset + 1) != 62) {
+  if (offset + 1 >= str_length(text) || str_char_at(text, offset) != '-' ||
+      str_char_at(text, offset + 1) != '>') {
     return "";
   }
 
@@ -385,7 +385,7 @@ export fn resolver_builtin_member(
   member: ResolveResult*
 ) -> bool {
   var text: string = resolved->text;
-  var is_array: bool = str_length(text) > 0 && str_char_at(text, str_length(text) - 1) == 93;
+  var is_array: bool = str_length(text) > 0 && str_char_at(text, str_length(text) - 1) == ']';
   var is_string: bool = resolved->declaration == 0 &&
       str_equal(resolver_type_head(text), "string") && str_length(resolver_type_suffix(text)) == 0;
 

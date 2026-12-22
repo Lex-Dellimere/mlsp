@@ -127,7 +127,7 @@ export fn resolver_resolve_type(scope_file: FileIndex*, text: string, resolved: 
     }
 
     if (after_head < str_length(resolved->text) &&
-        str_char_at(resolved->text, after_head) == 46) {
+        str_char_at(resolved->text, after_head) == '.') {
       var module: FileIndex* = resolver_alias_module(resolved->scope_file, head);
       if (module == 0) {
         return;
@@ -367,7 +367,7 @@ fn find_type_function(head: string, name: string, suffix: string) -> Declaration
   var key: Buf* = buf_new(str_length(head) + str_length(name) + 16);
   defer buf_free(key);
   buf_str(key, head);
-  buf_byte(key, 95);
+  buf_byte(key, '_');
   buf_str(key, name);
   buf_str(key, suffix);
 
