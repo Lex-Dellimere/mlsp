@@ -20,8 +20,10 @@ export fn res_import_at(fi: FileIndex*, offset: int64) -> Import* {
     if (offset >= import_info->str_start && offset <= import_info->str_end) {
       return import_info;
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -48,6 +50,7 @@ fn rs_field_or_none(decl: Decl*) -> Decl* {
   if (decl != 0 && decl->kind == K_FIELD) {
     return decl;
   }
+
   return 0;
 }
 
@@ -61,6 +64,7 @@ fn rs_decl_at_token(fi: FileIndex*, token: int64) -> Decl* {
   if (top != 0) {
     decl = rs_find_nested_by_name_start(top, start);
   }
+
   if (decl == 0) {
     decl = rs_import_list_decl(fi, start);
   }
@@ -73,6 +77,7 @@ fn rs_decl_at_token(fi: FileIndex*, token: int64) -> Decl* {
   if (rs_is_member_dot(fi, before)) {
     return rs_member_decl_at(fi, before, token);
   }
+
   if (rs_is_literal_label(fi, token)) {
     rs_eval_label(fi, token, &member);
     return rs_field_or_none(member.decl);
@@ -81,6 +86,7 @@ fn rs_decl_at_token(fi: FileIndex*, token: int64) -> Decl* {
   if (rs_punct_byte(fi, before) == 64) {
     return 0;
   }
+
   if (rs_is_word(fi, token, "this")) {
     return rs_this_struct(fi);
   }
@@ -96,6 +102,7 @@ export fn res_decl_at(fi: FileIndex*, offset: int64) -> Decl* {
     decl = rs_decl_at_token(fi, token);
     rs_end_request();
   }
+
   return decl;
 }
 
@@ -107,9 +114,11 @@ fn rs_dot_before_offset(fi: FileIndex*, offset: int64) -> int64 {
   } else if (j >= 0 && tok_is_comment(&fi->toks->t[j])) {
     j = rs_prev_token(fi, j);
   }
+
   if (rs_is_member_dot(fi, j)) {
     return j;
   }
+
   return -1;
 }
 
@@ -125,10 +134,12 @@ fn rs_push_file_decls(file: FileIndex*, out: Vec*, only_public: bool) {
     if (!skip) {
       vec_push(out, (rawptr)decl);
     }
+
     while (!skip && decl->kind == K_ENUM && j < decl->kids->len) {
       vec_push(out, vec_get(decl->kids, j));
       j = j + 1;
     }
+
     i = i + 1;
   }
 }
@@ -158,8 +169,10 @@ fn rs_push_functions(head: string, out: Vec*) {
                  s_eq(rs_type_head(decl->name), head)) {
         rs_push_children(decl, out);
       }
+
       j = j + 1;
     }
+
     i = i + 1;
   }
 }
@@ -175,9 +188,11 @@ fn rs_collect_members(receiver: RsResult*, out: Vec*) {
     if (receiver->kind == RS_TYPE) {
       want = K_ENUM;
     }
+
     if (resolved.decl != 0 && resolved.decl->kind == want) {
       rs_push_children(resolved.decl, out);
     }
+
     if (receiver->kind == RS_VALUE) {
       rs_push_functions(rs_type_head(resolved.text), out);
     }
@@ -212,8 +227,10 @@ fn rs_has_name(out: Vec*, base: int64, name: string) -> bool {
     if (s_eq(((Decl*)vec_get(out, i))->name, name)) {
       return true;
     }
+
     i = i + 1;
   }
+
   return false;
 }
 
@@ -236,8 +253,10 @@ fn rs_push_locals(fi: FileIndex*, offset: int64, out: Vec*) {
           !rs_has_name(out, base, candidate->name)) {
         vec_push(out, (rawptr)candidate);
       }
+
       i = i - 1;
     }
+
     phase = phase + 1;
   }
 }
@@ -250,6 +269,7 @@ fn rs_push_generics(decl: Decl*, offset: int64, out: Vec*) {
         !vec_has(out, (rawptr)generic)) {
       vec_push(out, (rawptr)generic);
     }
+
     i = i + 1;
   }
 }
@@ -272,6 +292,7 @@ fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
       if (decl != 0) {
         vec_push(listed, (rawptr)decl);
       }
+
       j = j + 1;
     }
 
@@ -281,6 +302,7 @@ fn rs_push_imports(fi: FileIndex*, out: Vec*, seen: Vec*, listed: Vec*,
       rs_push_file_decls(module, out, true);
       rs_push_imports(module, out, seen, listed, level + 1);
     }
+
     i = i + 1;
   }
 }
@@ -297,6 +319,7 @@ export fn res_visible(fi: FileIndex*, offset: int64, out: Vec*) {
   if (fn_decl != 0) {
     rs_push_generics(fn_decl->parent, offset, out);
   }
+
   rs_push_generics(rs_top_decl_at(fi, offset), offset, out);
   rs_push_file_decls(fi, out, false);
 
@@ -311,6 +334,7 @@ export fn res_visible(fi: FileIndex*, offset: int64, out: Vec*) {
     if (!vec_has(out, vec_get(listed, i))) {
       vec_push(out, vec_get(listed, i));
     }
+
     i = i + 1;
   }
 
@@ -325,6 +349,7 @@ fn rs_open_call_paren(fi: FileIndex*, start_token: int64,
   if (j >= 0 && rs_punct_byte(fi, j) == 40) {
     return j;
   }
+
   return -1;
 }
 
@@ -347,6 +372,7 @@ export fn res_call_at(fi: FileIndex*, offset: int64,
     if (open_paren >= 0) {
       decl = rs_find_callee(fi, open_paren, &commas, &callee);
     }
+
     if (decl != 0) {
       *arg_index = commas;
     }

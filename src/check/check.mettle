@@ -83,6 +83,7 @@ export fn check_request(path: string, settle: bool, delay_ms: int64) {
     if (!s_eq(p->root, path) && found_in(p, path) != 0) {
       queue_check(p->root, false, settle, delay_ms);
     }
+
     i = i + 1;
   }
 }
@@ -137,9 +138,11 @@ export fn check_wait_ms() -> int64 {
     if (left < 0) {
       left = 0;
     }
+
     if (best < 0 || left < best) {
       best = left;
     }
+
     i = i + 1;
   }
 
@@ -168,6 +171,7 @@ export fn check_tick() {
       free(p);
       return;
     }
+
     i = i + 1;
   }
 }
@@ -184,6 +188,7 @@ export fn check_fds(fds: int32*, at: int64) -> int64 {
     fds[(at + n) * 2 + 1] = POLL_IN;
     n = n + 1;
   }
+
   if (g_run->child->err_fd >= 0) {
     fds[(at + n) * 2] = (int32)g_run->child->err_fd;
     fds[(at + n) * 2 + 1] = POLL_IN;
@@ -221,9 +226,11 @@ fn dir_name(p: string) -> string {
   if (k < 0) {
     return ".";
   }
+
   if (k == 0) {
     return "/";
   }
+
   return s_sub(p, 0, k);
 }
 
@@ -257,6 +264,7 @@ fn temp_path(path: string) -> string {
     s_free(t);
     sys_mkdir(g_temp_dir);
   }
+
   return s_cat3(g_temp_dir, "/", base_name(path));
 }
 
@@ -265,6 +273,7 @@ fn same_as_disk(path: string, text: string) -> bool {
   if (disk == 0) {
     return false;
   }
+
   var same: bool = s_eq(buf_view(disk), text);
   buf_free(disk);
   return same;
@@ -343,6 +352,7 @@ fn run_start(path: string, full: bool, settle: bool) {
     vec_push(argv, &a_inc);
     vec_push(argv, &extra_dir);
   }
+
   vec_push(argv, &r->checked);
 
   var cwd: string = cfg_first_root();
@@ -365,12 +375,14 @@ fn run_free(r: Run*) {
   if (slen(r->temp) > 0) {
     sys_remove(r->temp);
   }
+
   s_free(r->temp);
   s_free(r->path);
   s_free(r->checked);
   if (r->child != 0) {
     sys_child_free(r->child);
   }
+
   free(r);
 }
 
@@ -378,6 +390,7 @@ fn run_cancel() {
   if (g_run == 0) {
     return;
   }
+
   sys_child_kill(g_run->child);
   run_free(g_run);
   g_run = 0;
@@ -399,6 +412,7 @@ fn group_for(groups: Vec*, path: string) -> Group* {
     if (s_eq(g->path, path)) {
       return g;
     }
+
     i = i + 1;
   }
 
@@ -414,12 +428,14 @@ fn map_note_files(d: JNode*, from: string, to: string) {
   if (notes == 0) {
     return;
   }
+
   var nt: JNode* = notes->first;
   while (nt != 0) {
     var f: JNode* = j_get(nt, "file");
     if (f != 0 && f->kind == J_STR && s_eq(f->s, from)) {
       f->s = to;
     }
+
     nt = nt->next;
   }
 }
@@ -440,6 +456,7 @@ fn run_done() {
     if (e < 0) {
       e = n;
     }
+
     var line: string = s_trim(s_sub(err, i, e));
     if (slen(line) > 0 && s_at(line, 0) == 123) {
       var d: JNode* = json_parse(a, line);
@@ -448,13 +465,16 @@ fn run_done() {
         if (s_eq(file, r->checked)) {
           file = r->path;
         }
+
         if (s_eq(j_str(d, "severity"), "error")) {
           errors = errors + 1;
         }
+
         map_note_files(d, r->checked, r->path);
         vec_push(group_for(groups, file)->items, d);
       }
     }
+
     i = e + 1;
   }
 
@@ -481,6 +501,7 @@ fn run_done() {
     free(g);
     i = i + 1;
   }
+
   vec_free(groups);
   arena_free(a);
   run_free(r);
@@ -488,6 +509,7 @@ fn run_done() {
   if (follow) {
     queue_check(follow_path, true, settle, 0);
   }
+
   s_free(follow_path);
 }
 
@@ -498,6 +520,7 @@ fn store_text(m: Map*, path: string, text: string) {
     *old = s_dup(text);
     return;
   }
+
   var key: string = s_dup(path);
   map_put(m, key, str_box(s_dup(text)));
 }
@@ -513,6 +536,7 @@ fn store_warnings(path: string, items: Vec*) {
     if (!s_eq(j_str(d, "severity"), "error")) {
       jw_node(&w, d);
     }
+
     i = i + 1;
   }
 
@@ -527,6 +551,7 @@ fn load_warnings(a: Arena*, path: string, items: Vec*) {
   if (p == 0) {
     return;
   }
+
   var arr: JNode* = json_parse(a, *p);
   if (arr == 0) {
     return;
@@ -547,6 +572,7 @@ fn store_ownership(path: string, text: string, gen: int64) {
     old->gen = gen;
     return;
   }
+
   var o: Own* = new Own;
   o->text = s_dup(text);
   o->gen = gen;
@@ -560,6 +586,7 @@ export fn check_ownership(path: string) -> string {
   if (o == 0) {
     return "";
   }
+
   return o->text;
 }
 
@@ -570,6 +597,7 @@ export fn check_ownership_gen(path: string) -> int64 {
   if (o == 0) {
     return -1;
   }
+
   return o->gen;
 }
 
@@ -578,10 +606,12 @@ fn file_text_for(path: string, hold: Vec*) -> string {
   if (d != 0) {
     return doc_text(d);
   }
+
   var b: Buf* = sys_read_file(path);
   if (b == 0) {
     return "";
   }
+
   vec_push(hold, b);
   return buf_view(b);
 }
@@ -603,6 +633,7 @@ fn quoted_name(msg: string) -> string {
   if (!is_ident_name(name)) {
     return "";
   }
+
   return name;
 }
 
@@ -621,6 +652,7 @@ fn find_word(s: string, name: string) -> int64 {
     if (left_ok && right_ok) {
       return k;
     }
+
     i = k + 1;
   }
 
@@ -640,6 +672,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   if (ln < 0) {
     ln = 0;
   }
+
   if (ln >= l.n) {
     ln = l.n - 1;
   }
@@ -650,6 +683,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   if (off > le) {
     off = le;
   }
+
   if (off < ls) {
     off = ls;
   }
@@ -673,6 +707,7 @@ fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
   if (end > le && le > off) {
     end = le;
   }
+
   if (end > slen(text)) {
     end = slen(text);
   }
@@ -709,12 +744,14 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
   } else if (s_eq(sev, "warning")) {
     level = 2;
   }
+
   jw_kint(w, "severity", level);
 
   var code: string = j_str(d, "code");
   if (slen(code) > 0) {
     jw_kstr(w, "code", code);
   }
+
   jw_kstr(w, "source", "mettle");
 
   var msg: Buf* = buf_new(256);
@@ -724,6 +761,7 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
     buf_str(msg, "\n");
     buf_str(msg, label);
   }
+
   var help: string = j_str(d, "help");
   if (slen(help) > 0) {
     buf_str(msg, "\nhelp: ");
@@ -741,6 +779,7 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
       } else {
         related = related + 1;
       }
+
       nt = nt->next;
     }
   }
@@ -767,6 +806,7 @@ fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
         jw_kstr(w, "message", j_str(nt2, "message"));
         jw_end_obj(w);
       }
+
       nt2 = nt2->next;
     }
 
@@ -793,6 +833,7 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
     write_diag(&w, (JNode*)vec_get(items, i), path, hold);
     i = i + 1;
   }
+
   jw_end_arr(&w);
   jw_end_obj(&w);
 
@@ -801,6 +842,7 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
     store_text(g_sent, path, buf_view(b));
     rpc_notify("textDocument/publishDiagnostics", buf_view(b));
   }
+
   buf_free(b);
 
   i = 0;
@@ -808,6 +850,7 @@ fn send_diags(path: string, items: Vec*, skip_same: bool) {
     buf_free((Buf*)vec_get(hold, i));
     i = i + 1;
   }
+
   vec_free(hold);
 }
 
@@ -818,8 +861,10 @@ fn published_at(root: string) -> int64 {
     if (s_eq(p->root, root)) {
       return i;
     }
+
     i = i + 1;
   }
+
   return -1;
 }
 
@@ -830,8 +875,10 @@ fn found_in(p: Published*, path: string) -> Found* {
     if (s_eq(f->path, path)) {
       return f;
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -841,8 +888,10 @@ fn add_path(paths: Vec*, path: string) {
     if (s_eq(*(string*)vec_get(paths, i), path)) {
       return;
     }
+
     i = i + 1;
   }
+
   vec_push(paths, str_box(s_dup(path)));
 }
 
@@ -854,6 +903,7 @@ fn free_paths(paths: Vec*) {
     free(p);
     i = i + 1;
   }
+
   vec_free(paths);
 }
 
@@ -868,6 +918,7 @@ fn drop_found(p: Published*, paths: Vec*) {
     free(f);
     i = i + 1;
   }
+
   vec_clear(p->files);
 }
 
@@ -880,6 +931,7 @@ fn items_text(items: Vec*) -> string {
     jw_node(&w, (JNode*)vec_get(items, i));
     i = i + 1;
   }
+
   jw_end_arr(&w);
   var t: string = s_dup(buf_view(b));
   buf_free(b);
@@ -904,6 +956,7 @@ fn add_found(a: Arena*, f: Found*, items: Vec*, seen: Vec*) {
       if (s_eq(*(string*)vec_get(seen, i), key)) {
         dup = true;
       }
+
       i = i + 1;
     }
 
@@ -911,6 +964,7 @@ fn add_found(a: Arena*, f: Found*, items: Vec*, seen: Vec*) {
       vec_push(seen, str_box(s_dup(key)));
       vec_push(items, d);
     }
+
     buf_free(b);
     d = d->next;
   }
@@ -937,6 +991,7 @@ fn publish_merged(path: string, skip_same: bool) {
         add_found(a, f2, items, seen);
       }
     }
+
     i = i + 1;
   }
 
@@ -976,6 +1031,7 @@ fn publish_groups(r: Run*, groups: Vec*) {
     publish_merged(*(string*)vec_get(paths, i), r->full && r->settle);
     i = i + 1;
   }
+
   free_paths(paths);
 }
 
@@ -1004,6 +1060,7 @@ export fn check_clear(path: string) {
     publish_merged(q, !s_eq(q, path));
     i = i + 1;
   }
+
   free_paths(paths);
 }
 

@@ -37,9 +37,11 @@ fn sy_squash(b: Buf*, s: string) {
       if (gap && b->len > 0) {
         buf_byte(b, 32);
       }
+
       gap = false;
       buf_byte(b, c);
     }
+
     i = i + 1;
   }
 }
@@ -49,9 +51,11 @@ fn sy_word_at(s: string, i: int64, w: string) -> bool {
   if (i + n > slen(s) || !s_eq(s_sub(s, i, i + n), w)) {
     return false;
   }
+
   if (i > 0 && ch_ident(s_at(s, i - 1))) {
     return false;
   }
+
   return i + n >= slen(s) || !ch_ident(s_at(s, i + n));
 }
 
@@ -66,6 +70,7 @@ fn sy_name(b: Buf*, d: Decl*) {
   while (i < slen(d->sig) && !sy_word_at(d->sig, i, "impl")) {
     i = i + 1;
   }
+
   if (i >= slen(d->sig)) {
     i = 0;
   }
@@ -81,6 +86,7 @@ fn sy_name_range(d: Decl*) -> SyRange {
     r.a = d->start;
     r.b = d->end;
   }
+
   return r;
 }
 
@@ -126,6 +132,7 @@ fn sy_symbol(w: JW*, tmp: Buf*, fi: FileIndex*, d: Decl*) {
       sy_symbol(w, tmp, fi, (Decl*)vec_get(d->kids, i));
       i = i + 1;
     }
+
     jw_end_arr(w);
   }
 
@@ -157,6 +164,7 @@ fn sy_low(c: int32) -> int32 {
   if (c >= 65 && c <= 90) {
     return c + 32;
   }
+
   return c;
 }
 
@@ -167,11 +175,14 @@ fn sy_has(name: string, q: string) -> bool {
     while (k < slen(q) && sy_low(s_at(name, i + k)) == sy_low(s_at(q, k))) {
       k = k + 1;
     }
+
     if (k == slen(q)) {
       return true;
     }
+
     i = i + 1;
   }
+
   return false;
 }
 
@@ -212,8 +223,10 @@ fn sy_file_hits(w: JW*, tmp: Buf*, fi: FileIndex*, q: string,
       if (k->kind == K_METHOD || k->kind == K_VARIANT) {
         n = n + sy_hit(w, tmp, fi, k, d, q);
       }
+
       j = j + 1;
     }
+
     i = i + 1;
   }
 
@@ -239,8 +252,10 @@ export fn feat_workspace_symbol(params: JNode*, out: Buf*) -> bool {
       if (fi != 0) {
         n = n + sy_file_hits(&w, tmp, fi, q, SY_MAX_HITS - n);
       }
+
       i = i + 1;
     }
+
     vec_free(paths);
   }
 
@@ -253,6 +268,7 @@ fn sy_fold_add(f: SyFold*, a: int64, b: int64, kind: int32) {
   if (a < 0 || a >= f->n || b <= a || b <= f->last[a]) {
     return;
   }
+
   f->last[a] = b;
   f->kind[a] = (uint8)kind;
 }
@@ -263,8 +279,10 @@ fn sy_first_on_line(fi: FileIndex*, line: int64, off: int64) -> bool {
     if (!ch_space(s_at(fi->text, i))) {
       return false;
     }
+
     i = i + 1;
   }
+
   return true;
 }
 
@@ -273,12 +291,15 @@ fn sy_pair_kind(c: int32) -> int32 {
   if (c == 123 || c == 125) {
     return 0;
   }
+
   if (c == 91 || c == 93) {
     return 1;
   }
+
   if (c == 40 || c == 41) {
     return 2;
   }
+
   return -1;
 }
 
@@ -354,6 +375,7 @@ fn sy_comments(f: SyFold*, fi: FileIndex*) {
         sy_fold_add(f, run_a, run_b, SY_FOLD_COMMENT);
         run_a = line;
       }
+
       run_b = line;
     }
   }
@@ -373,6 +395,7 @@ fn sy_tok_at(ts: Toks*, off: int64) -> int64 {
       hi = mid - 1;
     }
   }
+
   return lo;
 }
 
@@ -386,8 +409,10 @@ fn sy_import_line(fi: FileIndex*, im: Import*) -> int64 {
     if (t->kind == T_IDENT && s_eq(tok_text(fi->text, t), "import")) {
       return line_of(&fi->lines, t->start);
     }
+
     j = j - 1;
   }
+
   return line_of(&fi->lines, im->str_start);
 }
 
@@ -434,6 +459,7 @@ fn sy_fold_write(w: JW*, f: SyFold*) {
 
       jw_end_obj(w);
     }
+
     i = i + 1;
   }
 

@@ -25,6 +25,7 @@ export fn rpc_fill() -> bool {
     g_eof = true;
     return false;
   }
+
   g_in->len = g_in->len + r;
   return true;
 }
@@ -43,6 +44,7 @@ fn header_length(head: string) -> int64 {
     if (s_starts_nocase(line, "content-length:")) {
       return s_to_int(s_trim(s_from(line, 15)));
     }
+
     i = e + 2;
   }
 
@@ -63,6 +65,7 @@ export fn rpc_next(body: Buf*) -> bool {
     rpc_consume(start);
     return false;
   }
+
   if (g_in->len - start < len) {
     return false;
   }
@@ -78,6 +81,7 @@ fn rpc_consume(n: int64) {
   if (rest > 0) {
     memmove(g_in->data, &g_in->data[n], rest);
   }
+
   g_in->len = rest;
 }
 

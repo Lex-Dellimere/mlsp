@@ -16,6 +16,7 @@ fn rs_skip_space(text: string, start: int64) -> int64 {
   while (k < slen(text) && ch_space(s_at(text, k))) {
     k = k + 1;
   }
+
   return k;
 }
 
@@ -24,6 +25,7 @@ fn rs_ident_end(text: string, start: int64) -> int64 {
   while (k < slen(text) && ch_ident(s_at(text, k))) {
     k = k + 1;
   }
+
   return k;
 }
 
@@ -43,6 +45,7 @@ fn rs_head_start(text: string) -> int64 {
     } else {
       return i;
     }
+
     steps = steps + 1;
   }
 
@@ -54,6 +57,7 @@ export fn rs_type_head(text: string) -> string {
   if (i < 0) {
     return "";
   }
+
   return s_sub(text, i, rs_ident_end(text, i));
 }
 
@@ -62,6 +66,7 @@ export fn rs_after_type_head(text: string) -> int64 {
   if (i < 0) {
     return slen(text);
   }
+
   return rs_skip_space(text, rs_ident_end(text, i));
 }
 
@@ -80,6 +85,7 @@ fn rs_angle_close(text: string, open_angle: int64) -> int64 {
     if (depth == 0) {
       return j;
     }
+
     j = j + 1;
   }
 
@@ -91,6 +97,7 @@ export fn rs_generic_args(text: string) -> string {
   if (open_angle >= slen(text) || s_at(text, open_angle) != 60) {
     return "";
   }
+
   return s_sub(text, open_angle + 1, rs_angle_close(text, open_angle));
 }
 
@@ -99,6 +106,7 @@ export fn rs_type_suffix(text: string) -> string {
   if (cut < slen(text) && s_at(text, cut) == 60) {
     cut = rs_angle_close(text, cut) + 1;
   }
+
   return s_trim(s_from(text, cut));
 }
 
@@ -118,6 +126,7 @@ fn rs_nth_argument(list: string, position: int64) -> string {
       if (count == position) {
         return s_trim(s_sub(list, part_start, i));
       }
+
       count = count + 1;
       part_start = i + 1;
     } else if (byte == 60 || byte == 40 || byte == 91) {
@@ -159,6 +168,7 @@ export fn rs_peel_layer(text: string) -> string {
     if (depth == 0) {
       return s_trim(s_sub(trimmed, 0, i));
     }
+
     i = i - 1;
   }
 
@@ -170,6 +180,7 @@ export fn rs_strip_pointers(text: string) -> string {
   while (slen(trimmed) > 0 && s_at(trimmed, slen(trimmed) - 1) == 42) {
     trimmed = s_trim(s_sub(trimmed, 0, slen(trimmed) - 1));
   }
+
   return trimmed;
 }
 
@@ -178,9 +189,11 @@ fn rs_strip_qualifier(text: string) -> string {
   if (s_starts(trimmed, "volatile ")) {
     return s_trim(s_from(trimmed, 9));
   }
+
   if (s_starts(trimmed, "const ")) {
     return s_trim(s_from(trimmed, 6));
   }
+
   return trimmed;
 }
 
@@ -198,6 +211,7 @@ export fn rs_function_return(text: string) -> string {
     if (depth <= 0) {
       break;
     }
+
     j = j + 1;
   }
 
@@ -205,6 +219,7 @@ export fn rs_function_return(text: string) -> string {
   if (j + 1 >= slen(text) || s_at(text, j) != 45 || s_at(text, j + 1) != 62) {
     return "";
   }
+
   return s_trim(s_from(text, j + 2));
 }
 
@@ -214,6 +229,7 @@ export fn rs_binding_add(bindings: RsBinding*, name: string, value: string) {
     if (s_eq(bindings->names[i], name)) {
       return;
     }
+
     i = i + 1;
   }
 
@@ -230,8 +246,10 @@ fn rs_binding_value(bindings: RsBinding*, name: string) -> string {
     if (s_eq(bindings->names[i], name)) {
       return bindings->values[i];
     }
+
     i = i + 1;
   }
+
   return "";
 }
 
@@ -268,12 +286,14 @@ export fn rs_substitute(bindings: RsBinding*, text: string) -> string {
     } else {
       buf_str(out, s_sub(text, i, end));
     }
+
     i = end;
   }
 
   if (!changed) {
     return text;
   }
+
   return rs_arena_copy(out);
 }
 
@@ -283,8 +303,10 @@ fn rs_is_generic_name(decl: Decl*, word: string) -> bool {
     if (s_eq(((Decl*)vec_get(decl->generics, i))->name, word)) {
       return true;
     }
+
     i = i + 1;
   }
+
   return false;
 }
 
@@ -297,9 +319,11 @@ export fn rs_mentions_generic(decl: Decl*, text: string) -> bool {
         rs_is_generic_name(decl, s_sub(text, i, end))) {
       return true;
     }
+
     if (end == i) {
       end = i + 1;
     }
+
     i = end;
   }
 

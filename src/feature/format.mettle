@@ -42,6 +42,7 @@ fn ff_line_end(s: string, i: int64) -> int64 {
   if (k < 0) {
     return slen(s);
   }
+
   return i + k + 1;
 }
 
@@ -50,9 +51,11 @@ fn ff_line_start(s: string, e: int64, floor: int64) -> int64 {
   if (s_at(s, k) == 10) {
     k = k - 1;
   }
+
   while (k >= floor && s_at(s, k) != 10) {
     k = k - 1;
   }
+
   return k + 1;
 }
 
@@ -65,8 +68,10 @@ fn ff_head(a: string, b: string) -> int64 {
     if (!s_eq(s_sub(a, p, ea), s_sub(b, p, eb))) {
       break;
     }
+
     p = ea;
   }
+
   return p;
 }
 
@@ -80,9 +85,11 @@ fn ff_tail(a: string, b: string, floor: int64) -> int64 {
     if (!s_eq(s_sub(a, sa, ea), s_sub(b, sb, eb))) {
       break;
     }
+
     ea = sa;
     eb = sb;
   }
+
   return slen(a) - ea;
 }
 

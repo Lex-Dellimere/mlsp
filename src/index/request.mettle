@@ -37,6 +37,7 @@ export fn rs_begin_request(fi: FileIndex*, offset: int64) {
     rs_program_cache = 0;
     rs_depth_used = 0;
   }
+
   rs_seen_from = offset;
   rs_nesting = rs_nesting + 1;
 }
@@ -46,11 +47,13 @@ export fn rs_end_request() {
   if (rs_nesting > 0 || rs_arena == 0) {
     return;
   }
+
   var i: int64 = 0;
   while (i < rs_arena->len) {
     free(vec_get(rs_arena, i));
     i = i + 1;
   }
+
   vec_clear(rs_arena);
 }
 
@@ -58,10 +61,12 @@ export fn rs_arena_copy(buf: Buf*) -> string {
   if (rs_arena == 0) {
     rs_arena = vec_new();
   }
+
   var copy: uint8* = (uint8*)must_alloc(buf->len + 1);
   if (buf->len > 0) {
     memcpy(copy, buf->data, buf->len);
   }
+
   copy[buf->len] = (uint8)0;
   vec_push(rs_arena, (rawptr)copy);
   return sv(copy, buf->len);
@@ -79,6 +84,7 @@ export fn rs_program_files() -> Vec* {
   if (rs_program_cache == 0) {
     rs_program_cache = idx_program(rs_root_file);
   }
+
   return rs_program_cache;
 }
 

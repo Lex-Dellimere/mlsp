@@ -30,12 +30,15 @@ fn hex_digit(c: int32) -> int32 {
   if (c >= 48 && c <= 57) {
     return c - 48;
   }
+
   if (c >= 97 && c <= 102) {
     return c - 87;
   }
+
   if (c >= 65 && c <= 70) {
     return c - 55;
   }
+
   return -1;
 }
 
@@ -120,6 +123,7 @@ export fn path_to_uri(path: string) -> string {
       buf_byte(b, (int32)"0123456789ABCDEF".chars[c >> 4]);
       buf_byte(b, (int32)"0123456789ABCDEF".chars[c & 15]);
     }
+
     i = i + 1;
   }
 
@@ -139,9 +143,11 @@ fn path_key(p: string) -> string {
       if (c >= 65 && c <= 90) {
         k.chars[i] = (uint8)(c + 32);
       }
+
       i = i + 1;
     }
   }
+
   return k;
 }
 
@@ -184,6 +190,7 @@ export fn doc_open(uri: string, text: string, version: int64) -> Doc* {
   if (slen(d->path) > 0) {
     map_put(g_doc_paths, d->key, d);
   }
+
   return d;
 }
 
@@ -239,6 +246,7 @@ export fn docs_all(out: Vec*) {
     if (g_docs->used[i] != (uint8)0) {
       vec_push(out, g_docs->vals[i]);
     }
+
     i = i + 1;
   }
 }

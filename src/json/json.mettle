@@ -36,6 +36,7 @@ fn jp_ws(jp: JParser*) {
     if (c != 32 && c != 9 && c != 10 && c != 13) {
       return;
     }
+
     jp->i = jp->i + 1;
   }
 }
@@ -50,12 +51,15 @@ fn hex_val(c: int32) -> int32 {
   if (c >= 48 && c <= 57) {
     return c - 48;
   }
+
   if (c >= 97 && c <= 102) {
     return c - 87;
   }
+
   if (c >= 65 && c <= 70) {
     return c - 55;
   }
+
   return -1;
 }
 
@@ -72,6 +76,7 @@ fn jp_hex4(jp: JParser*) -> int32 {
       jp->bad = true;
       return 0;
     }
+
     v = v * 16 + h;
   }
 
@@ -115,10 +120,12 @@ fn jp_string(jp: JParser*) -> string {
     if (c == 34) {
       break;
     }
+
     if (c == 92) {
       plain = false;
       jp->i = jp->i + 1;
     }
+
     jp->i = jp->i + 1;
   }
 
@@ -195,6 +202,7 @@ fn jp_add(parent: JNode*, child: JNode*) {
   } else {
     parent->last->next = child;
   }
+
   parent->last = child;
   parent->count = parent->count + 1;
 }
@@ -204,9 +212,11 @@ fn jp_word(jp: JParser*, w: string) -> bool {
   if (jp->i + m > jp->n) {
     return false;
   }
+
   if (memcmp(&jp->p[jp->i], w.chars, m) != 0) {
     return false;
   }
+
   jp->i = jp->i + m;
   return true;
 }
@@ -252,10 +262,12 @@ fn jp_value(jp: JParser*, depth: int32) -> JNode* {
         jp->i = jp->i + 1;
         continue;
       }
+
       if (jp->i < jp->n && jp->p[jp->i] == (uint8)125) {
         jp->i = jp->i + 1;
         break;
       }
+
       jp->bad = true;
     }
 
@@ -280,10 +292,12 @@ fn jp_value(jp: JParser*, depth: int32) -> JNode* {
         jp->i = jp->i + 1;
         continue;
       }
+
       if (jp->i < jp->n && jp->p[jp->i] == (uint8)93) {
         jp->i = jp->i + 1;
         break;
       }
+
       jp->bad = true;
     }
 
@@ -301,9 +315,11 @@ fn jp_value(jp: JParser*, depth: int32) -> JNode* {
     t->b = true;
     return t;
   }
+
   if (c == 102 && jp_word(jp, "false")) {
     return jp_node(jp, J_BOOL);
   }
+
   if (c == 110 && jp_word(jp, "null")) {
     return jp_node(jp, J_NULL);
   }
@@ -337,6 +353,7 @@ fn jp_value(jp: JParser*, depth: int32) -> JNode* {
     if (neg) {
       v = -v;
     }
+
     num->num = v;
     num->s = sv(&jp->p[start], jp->i - start);
     return num;
@@ -358,6 +375,7 @@ export fn json_parse(a: Arena*, text: string) -> JNode* {
   if (jp.bad) {
     return 0;
   }
+
   return v;
 }
 
@@ -365,13 +383,16 @@ export fn j_get(o: JNode*, key: string) -> JNode* {
   if (o == 0 || o->kind != J_OBJ) {
     return 0;
   }
+
   var c: JNode* = o->first;
   while (c != 0) {
     if (s_eq(c->key, key)) {
       return c;
     }
+
     c = c->next;
   }
+
   return 0;
 }
 
@@ -384,6 +405,7 @@ export fn j_str(o: JNode*, key: string) -> string {
   if (v == 0 || v->kind != J_STR) {
     return "";
   }
+
   return v->s;
 }
 
@@ -392,6 +414,7 @@ export fn j_int(o: JNode*, key: string, fallback: int64) -> int64 {
   if (v == 0 || v->kind != J_NUM) {
     return fallback;
   }
+
   return v->num;
 }
 
@@ -404,12 +427,14 @@ export fn j_at(arr: JNode*, i: int64) -> JNode* {
   if (arr == 0 || arr->kind != J_ARR) {
     return 0;
   }
+
   var c: JNode* = arr->first;
   var k: int64 = 0;
   while (c != 0 && k < i) {
     c = c->next;
     k = k + 1;
   }
+
   return c;
 }
 
@@ -429,6 +454,7 @@ fn jw_sep(w: JW*) {
   if (w->comma) {
     buf_byte(w->b, 44);
   }
+
   w->comma = false;
 }
 
@@ -487,6 +513,7 @@ export fn json_escape(b: Buf*, s: string) {
 
       run = i + 1;
     }
+
     i = i + 1;
   }
 
@@ -514,6 +541,7 @@ export fn jw_bool(w: JW*, v: bool) {
   } else {
     buf_str(w->b, "false");
   }
+
   w->comma = true;
 }
 
@@ -550,6 +578,7 @@ export fn jw_node(w: JW*, nd: JNode*) {
       jw_node(w, c);
       c = c->next;
     }
+
     jw_end_arr(w);
   } else {
     jw_obj(w);
@@ -559,6 +588,7 @@ export fn jw_node(w: JW*, nd: JNode*) {
       jw_node(w, c);
       c = c->next;
     }
+
     jw_end_obj(w);
   }
 }

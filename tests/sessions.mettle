@@ -22,6 +22,7 @@ fn arg(argv: cstring*, i: int32) -> string {
   while (p[n] != (uint8)0) {
     n = n + 1;
   }
+
   return sv(p, n);
 }
 
@@ -38,6 +39,7 @@ fn replace_all(text: string, from: string, to: string) -> Buf* {
     if (k < 0) {
       break;
     }
+
     buf_str(b, s_sub(text, i, k));
     buf_str(b, to);
     i = k + slen(from);
@@ -61,8 +63,10 @@ fn send(s: Session*, body: string) {
       s->dead = true;
       break;
     }
+
     off = off + w;
   }
+
   buf_free(b);
 }
 
@@ -87,6 +91,7 @@ fn next_message(s: Session*, ms: int64) -> string {
     if (s->dead) {
       return s_dup("");
     }
+
     var left: int64 = deadline - sys_now_ms();
     if (left <= 0) {
       return s_dup("");
@@ -169,6 +174,7 @@ fn wait_diags(s: Session*, count: int64) -> bool {
       s_free(msg);
       break;
     }
+
     take(s, msg, -1);
     s_free(msg);
   }
@@ -197,6 +203,7 @@ fn expand_fix(text: string, fix: string, wine: bool) -> Buf* {
   if (!wine) {
     return replace_all(text, "$FIX", fix);
   }
+
   var drive: string = s_cat("Z:", fix);
   var uri: string = s_cat("file:///", drive);
   var first: Buf* = replace_all(text, "file://$FIX", uri);
@@ -241,6 +248,7 @@ fn run_session(server: string, root: string, name: string,
   } else {
     proc_options_init(&o, argv);
   }
+
   o.stdin = PROC_PIPE;
   o.stdout = PROC_PIPE;
   o.stderr = PROC_NULL;
@@ -253,6 +261,7 @@ fn run_session(server: string, root: string, name: string,
   if (wine) {
     s.fix = s_cat("/Z:", fix);
   }
+
   s.dead = false;
 
   if (proc_spawn(&o, &s.proc) != 0) {
@@ -271,6 +280,7 @@ fn run_session(server: string, root: string, name: string,
     if (e < 0) {
       e = n;
     }
+
     var line: string = s_trim(s_sub(text, i, e));
     i = e + 1;
     if (slen(line) == 0 || s_starts(line, "//")) {
@@ -291,6 +301,7 @@ fn run_session(server: string, root: string, name: string,
         buf_str(s.out, "timeout waiting for diagnostics\n");
         ok = false;
       }
+
       continue;
     }
 
@@ -318,6 +329,7 @@ fn run_session(server: string, root: string, name: string,
     buf_int(s.out, (int64)st.code);
     buf_str(s.out, "\n");
   }
+
   proc_close(&s.proc);
 
   var epath: Buf* = buf_new(256);
@@ -365,6 +377,7 @@ fn show_difference(want: string, got: string) {
     if (e1 < 0) {
       e1 = slen(want);
     }
+
     if (e2 < 0) {
       e2 = slen(got);
     }
@@ -433,6 +446,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
         *nm = s_sub(*nm, 0, slen(*nm) - 6);
         vec_push(names, nm);
       }
+
       i = i + 1;
     }
 
@@ -453,6 +467,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
       buf_str(lb, "FAIL  ");
       failed = failed + 1;
     }
+
     buf_str(lb, nm2);
     buf_str(lb, "  ");
     buf_int(lb, sys_now_ms() - t0);
@@ -465,6 +480,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   if (failed > 0) {
     return 1;
   }
+
   return 0;
 }
 
@@ -494,7 +510,9 @@ fn str_less(a: string, b: string) -> bool {
     if (s_at(a, i) != s_at(b, i)) {
       return s_at(a, i) < s_at(b, i);
     }
+
     i = i + 1;
   }
+
   return slen(a) < slen(b);
 }

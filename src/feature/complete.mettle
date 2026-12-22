@@ -50,9 +50,11 @@ fn cp_squash(b: Buf*, s: string) {
       if (gap && b->len > 0) {
         buf_byte(b, 32);
       }
+
       gap = false;
       buf_byte(b, c);
     }
+
     i = i + 1;
   }
 }
@@ -65,6 +67,7 @@ fn cp_cut(s: string, max: int64) -> string {
     i = i + utf8_len_at(s, i);
     n = n + 1;
   }
+
   return s_sub(s, 0, i);
 }
 
@@ -85,6 +88,7 @@ fn cp_add(o: CpOut*, label: string, kind: int64, sig: string) {
   if (o->tmp->len > 0) {
     jw_kstr(o->w, "detail", cp_cut(buf_view(o->tmp), CP_DETAIL_MAX));
   }
+
   jw_end_obj(o->w);
 }
 
@@ -104,6 +108,7 @@ fn cp_add_decls(o: CpOut*, v: Vec*, by_mname: bool) {
         (d->kind == K_FN || d->kind == K_EXTERN_FN)) {
       label = d->mname;
     }
+
     cp_add(o, label, ft_item_kind(d->kind), d->sig);
     i = i + 1;
   }
@@ -116,6 +121,7 @@ fn cp_add_words(o: CpOut*, words: string, kind: int64) {
     if (e < 0) {
       e = slen(words);
     }
+
     cp_add(o, s_sub(words, i, e), kind, "");
     i = e + 1;
   }
@@ -146,6 +152,7 @@ fn cp_tok_before(ts: Toks*, off: int64) -> int64 {
       hi = mid;
     }
   }
+
   return lo - 1;
 }
 
@@ -154,6 +161,7 @@ fn cp_prev_code(ts: Toks*, i: int64) -> int64 {
   while (j >= 0 && tok_is_comment(&ts->t[j])) {
     j = j - 1;
   }
+
   return j;
 }
 
@@ -161,6 +169,7 @@ fn cp_punct(fi: FileIndex*, i: int64, s: string) -> bool {
   if (i < 0) {
     return false;
   }
+
   var t: Tok* = &fi->toks->t[i];
   return t->kind == T_PUNCT && s_eq(tok_text(fi->text, t), s);
 }
@@ -169,6 +178,7 @@ fn cp_word(fi: FileIndex*, i: int64, a: string, b: string) -> bool {
   if (i < 0 || fi->toks->t[i].kind != T_IDENT) {
     return false;
   }
+
   var s: string = tok_text(fi->text, &fi->toks->t[i]);
   return s_eq(s, a) || s_eq(s, b);
 }
@@ -184,6 +194,7 @@ fn cp_inside(t: Tok*, off: int64) -> bool {
   if (!text || off > end) {
     return false;
   }
+
   if (off < end || k == T_LINE_COMMENT) {
     return true;
   }
@@ -209,9 +220,11 @@ fn cp_returns(fi: FileIndex*, j: int64) -> bool {
     } else if (cp_punct(fi, p, "(")) {
       depth = depth - 1;
     }
+
     if (depth == 0) {
       break;
     }
+
     p = cp_prev_code(ts, p - 1);
     n = n + 1;
   }
@@ -241,6 +254,7 @@ fn cp_context(fi: FileIndex*, off: int64, c: CpCtx*) {
       c->mode = CP_IMPORT;
       c->start = ts->t[i].start + 1;
     }
+
     return;
   }
 
@@ -266,8 +280,10 @@ fn cp_is_alias(fi: FileIndex*, j: int64) -> bool {
     if (slen(a) > 0 && cp_word(fi, p, a, a)) {
       return true;
     }
+
     i = i + 1;
   }
+
   return false;
 }
 
@@ -276,6 +292,7 @@ fn cp_dir_of(p: string) -> string {
   if (k < 0) {
     return s_dup(".");
   }
+
   return s_dup(s_sub(p, 0, k));
 }
 
@@ -285,8 +302,10 @@ fn cp_less(a: string, b: string) -> bool {
     if (s_at(a, i) != s_at(b, i)) {
       return s_at(a, i) < s_at(b, i);
     }
+
     i = i + 1;
   }
+
   return slen(a) < slen(b);
 }
 
@@ -307,6 +326,7 @@ fn cp_sort(names: Vec*, kinds: Vec*) {
       cp_swap(kinds, j);
       j = j - 1;
     }
+
     i = i + 1;
   }
 }
@@ -319,6 +339,7 @@ fn cp_fold(s: string) -> string {
                 s_eq(ext, ".macos") || s_eq(ext, ".metal"))) {
     return s_sub(s, 0, k);
   }
+
   return s;
 }
 
@@ -326,6 +347,7 @@ fn cp_entry(o: CpOut*, name: string, kind: int64, std: bool) {
   if (slen(name) == 0 || s_at(name, 0) == 46 || s_eq(name, "build")) {
     return;
   }
+
   if (kind == ENT_DIR) {
     cp_add_owned(o, s_cat(name, "/"), CP_FOLDER);
   } else if (s_ends(name, ".mettle")) {
@@ -333,6 +355,7 @@ fn cp_entry(o: CpOut*, name: string, kind: int64, std: bool) {
     if (std) {
       stem = cp_fold(stem);
     }
+
     cp_add_owned(o, s_dup(stem), CP_FILE);
   }
 }
@@ -372,6 +395,7 @@ fn cp_dep_file(o: CpOut*, ddir: string, rel: string) {
   if (sys_is_file(f)) {
     src = sys_read_file(f);
   }
+
   s_free(f);
 
   while (src != 0 && i < src->len) {
@@ -441,6 +465,7 @@ fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
     cp_scan(o, rel, false);
     return;
   }
+
   if (slen(rel) == 0) {
     cp_add(o, "std/", CP_FOLDER, "");
   } else if (s_starts(rel, "std/") && slen(cfg_stdlib()) > 0) {
@@ -457,6 +482,7 @@ fn cp_imports(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
     if (slen(p) > 0) {
       cp_scan_in(o, p, rel, false);
     }
+
     i = i + 1;
   }
 
@@ -477,6 +503,7 @@ fn cp_fill(fi: FileIndex*, c: CpCtx*, o: CpOut*) {
     cp_add_decls(o, v, false);
     cp_keywords(o);
   }
+
   vec_free(v);
 }
 
@@ -527,6 +554,7 @@ fn cp_u16(s: string, upto: int64) -> int64 {
     n = n + 1 + len / 4;
     i = i + len;
   }
+
   return n;
 }
 
@@ -560,6 +588,7 @@ fn cp_params(w: JW*, d: Decl*, label: string, tmp: Buf*) -> int64 {
       cp_param(w, label, at, buf_view(tmp));
       n = 1;
     }
+
     return n;
   }
 
@@ -608,9 +637,11 @@ export fn feat_signature_help(params: JNode*, out: Buf*) -> bool {
   if (arg >= n) {
     arg = n - 1;
   }
+
   if (arg < 0) {
     arg = 0;
   }
+
   jw_kint(&w, "activeParameter", arg);
   jw_end_obj(&w);
 

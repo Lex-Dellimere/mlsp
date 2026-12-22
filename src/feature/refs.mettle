@@ -64,6 +64,7 @@ fn rf_hidden(path: string) -> bool {
   if (s_rfind_byte(path, 92) > k) {
     k = s_rfind_byte(path, 92);
   }
+
   return s_ends(path, ".mlsp.mettle") && s_at(path, k + 1) == 46;
 }
 
@@ -71,6 +72,7 @@ fn rf_add(v: Vec*, seen: Map*, path: string) {
   if (rf_hidden(path) || map_has(seen, path)) {
     return;
   }
+
   var c: string = s_dup(path);
   map_put(seen, c, (rawptr)c.chars);
   vec_push(v, (rawptr)c.chars);
@@ -83,6 +85,7 @@ fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
   if (!j->local) {
     rf_add(v, seen, fi->path);
   }
+
   rf_add(v, seen, j->path);
 
   if (!j->local) {
@@ -100,6 +103,7 @@ fn rf_files(j: RfJob*, fi: FileIndex*) -> Vec* {
       rf_add(v, seen, rf_file_at(ws, i));
       i = i + 1;
     }
+
     vec_free(ws);
   }
 
@@ -127,6 +131,7 @@ fn rf_tail(is_ptr: bool) -> int64 {
   if (is_ptr) {
     return 5;
   }
+
   return 0;
 }
 
@@ -138,6 +143,7 @@ fn rf_old_name(d: Decl*) -> string {
   if (slen(d->mname) > 0) {
     return d->mname;
   }
+
   return d->name;
 }
 
@@ -177,10 +183,12 @@ fn rf_hit(j: RfJob*, fi: FileIndex*, t: Tok*, text: string) -> bool {
   if (t->start == j->start && s_eq(fi->path, j->path)) {
     return j->decl_too;
   }
+
   var d: Decl* = res_decl_at(fi, t->start);
   if (rf_is_method_of(j, text)) {
     return d != 0 && d->kind == K_FN && s_eq(d->owner, j->name);
   }
+
   return d != 0 && d->name_start == j->start &&
          s_eq(d->file->path, j->path);
 }
@@ -196,6 +204,7 @@ fn rf_punct(fi: FileIndex*, i: int64, a: int32, b: int32) -> bool {
   if (i < 0 || i >= tk->ncode) {
     return false;
   }
+
   var t: Tok* = &tk->t[tk->code[i]];
   var c: int32 = s_at(fi->text, t->start);
   return t->kind == T_PUNCT && t->len == 1 && (c == a || c == b);
@@ -213,8 +222,10 @@ fn rf_new_text(j: RfJob*, nt: Buf*, text: string) {
     if (j->is_ptr) {
       buf_str(nt, "__ptr");
     }
+
     return;
   }
+
   buf_str(nt, j->newname);
 }
 
@@ -244,6 +255,7 @@ fn rf_open(j: RfJob*, w: JW*, fi: FileIndex*) -> bool {
     j->bad = true;
     return false;
   }
+
   var uri: string = path_to_uri(fi->path);
   jw_key(w, uri);
   jw_arr(w);
@@ -257,6 +269,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
   if (slen(j->mname) > 0) {
     needle = j->mname;
   }
+
   if (fi == 0 || s_find(fi->text, needle) < 0) {
     return;
   }
@@ -276,6 +289,7 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
     if (!rf_wanted(j, text)) {
       continue;
     }
+
     if (!rf_hit(j, fi, t, text)) {
       loose = loose || rf_loose_key(j, fi, i - 1, t);
       continue;
@@ -287,12 +301,14 @@ fn rf_file(j: RfJob*, w: JW*, path: string) {
         break;
       }
     }
+
     rf_emit(j, w, fi, t, text);
   }
 
   if (open) {
     jw_end_arr(w);
   }
+
   j->bad = j->bad || (open && loose);
 }
 
@@ -308,6 +324,7 @@ fn rf_run(j: RfJob*, w: JW*, files: Vec*) {
     free(vec_get(files, i));
     i = i + 1;
   }
+
   vec_free(files);
 }
 
@@ -346,6 +363,7 @@ export fn feat_prepare_rename(params: JNode*, out: Buf*) -> bool {
   if (ti >= 0) {
     d = res_decl_at(fi, off);
   }
+
   if (ti < 0 || !rf_renamable(d)) {
     return rf_null(out);
   }
@@ -381,6 +399,7 @@ export fn feat_rename(params: JNode*, out: Buf*) -> bool {
   if (ti >= 0) {
     d = res_decl_at(fi, off);
   }
+
   if (ti < 0 || !rf_renamable(d) || !rf_new_ok(d, new_name) ||
       !rf_cursor_ok(d, tok_text(fi->text, &fi->toks->t[ti]))) {
     return rf_null(out);

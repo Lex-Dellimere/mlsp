@@ -24,6 +24,7 @@ export fn rs_name_in_file(file: FileIndex*, name: string,
   if (decl != 0 && types_only && !rs_is_type_decl(decl)) {
     return 0;
   }
+
   return decl;
 }
 
@@ -32,6 +33,7 @@ fn rs_find_name(fi: FileIndex*, name: string, types_only: bool) -> Decl* {
   if (fi != 0) {
     decl = rs_name_in_file(fi, name, types_only);
   }
+
   var files: Vec* = 0;
   if (decl == 0) {
     files = rs_program_files();
@@ -53,8 +55,10 @@ export fn rs_file_for_path(path: string) -> FileIndex* {
     if (sys_path_eq(((FileIndex*)vec_get(files, i))->path, path)) {
       return (FileIndex*)vec_get(files, i);
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -66,8 +70,10 @@ export fn rs_alias_module(fi: FileIndex*, name: string) -> FileIndex* {
       rs_program_files();
       return rs_file_for_path(import_info->resolved);
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -77,8 +83,10 @@ export fn rs_child_named(parent: Decl*, name: string) -> Decl* {
     if (s_eq(((Decl*)vec_get(parent->kids, i))->name, name)) {
       return (Decl*)vec_get(parent->kids, i);
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -95,8 +103,10 @@ export fn rs_find_variant(name: string) -> Decl* {
       if (decl->kind == K_ENUM) {
         found = rs_child_named(decl, name);
       }
+
       j = j + 1;
     }
+
     i = i + 1;
   }
 
@@ -125,6 +135,7 @@ export fn rs_resolve_type(scope_file: FileIndex*, text: string,
       if (module == 0) {
         return;
       }
+
       resolved->text = s_trim(s_from(resolved->text, after_head + 1));
       resolved->scope_file = module;
       continue;
@@ -152,8 +163,10 @@ fn rs_find_by_name_start(decls: Vec*, start: int64) -> Decl* {
     if (((Decl*)vec_get(decls, i))->name_start == start) {
       return (Decl*)vec_get(decls, i);
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -186,6 +199,7 @@ export fn rs_top_decl_at(fi: FileIndex*, offset: int64) -> Decl* {
   if (found >= 0 && offset <= ((Decl*)vec_get(fi->decls, found))->end) {
     return (Decl*)vec_get(fi->decls, found);
   }
+
   return 0;
 }
 
@@ -196,9 +210,11 @@ export fn rs_function_at(fi: FileIndex*, offset: int64) -> Decl* {
     if (offset < ((Decl*)vec_get(fi->fns, found))->body_end) {
       return (Decl*)vec_get(fi->fns, found);
     }
+
     found = found - 1;
     tries = tries + 1;
   }
+
   return 0;
 }
 
@@ -211,6 +227,7 @@ export fn rs_find_nested_by_name_start(decl: Decl*, start: int64) -> Decl* {
   if (found == 0) {
     found = rs_find_by_name_start(decl->params, start);
   }
+
   if (found == 0) {
     found = rs_find_by_name_start(decl->locals, start);
   }
@@ -221,6 +238,7 @@ export fn rs_find_nested_by_name_start(decl: Decl*, start: int64) -> Decl* {
     if (child->start <= start && start <= child->end) {
       found = rs_find_nested_by_name_start(child, start);
     }
+
     i = i + 1;
   }
 
@@ -244,9 +262,11 @@ export fn rs_import_list_decl(fi: FileIndex*, start: int64) -> Decl* {
         rs_name_in_file(module, listed->name, false) != 0) {
       return rs_name_in_file(module, listed->name, false);
     }
+
     if (listed != 0) {
       return listed;
     }
+
     i = i + 1;
   }
 
@@ -274,8 +294,10 @@ fn rs_find_local(fi: FileIndex*, name: string) -> Decl* {
       if (visible && (best == 0 || candidate->vis_start >= best->vis_start)) {
         best = candidate;
       }
+
       i = i + 1;
     }
+
     phase = phase + 1;
   }
 
@@ -291,8 +313,10 @@ fn rs_generic_in(decl: Decl*, name: string) -> Decl* {
     if (in_range && s_eq(generic->name, name)) {
       return generic;
     }
+
     i = i + 1;
   }
+
   return 0;
 }
 
@@ -302,9 +326,11 @@ fn rs_find_generic(fi: FileIndex*, name: string) -> Decl* {
   if (found == 0 && fn_decl != 0) {
     found = rs_generic_in(fn_decl->parent, name);
   }
+
   if (found == 0) {
     found = rs_generic_in(rs_top_decl_at(fi, rs_seen_from), name);
   }
+
   return found;
 }
 
@@ -313,6 +339,7 @@ export fn rs_this_struct(fi: FileIndex*) -> Decl* {
   if (fn_decl != 0 && fn_decl->kind == K_METHOD) {
     return fn_decl->parent;
   }
+
   return 0;
 }
 
@@ -326,9 +353,11 @@ export fn rs_lookup_name(fi: FileIndex*, token: int64) -> Decl* {
   if (decl == 0) {
     decl = rs_find_generic(fi, word);
   }
+
   if (decl == 0) {
     decl = rs_find_name(fi, word, false);
   }
+
   if (decl == 0 && rs_is_word(fi, rs_prev_token(fi, token), "case")) {
     decl = rs_find_variant(word);
   }
@@ -352,6 +381,7 @@ fn rs_type_function(head: string, name: string, suffix: string) -> Decl* {
     if (decl != 0 && (decl->kind == K_FN || decl->kind == K_EXTERN_FN)) {
       return decl;
     }
+
     i = i + 1;
   }
 
@@ -371,8 +401,10 @@ fn rs_impl_function(head: string, name: string) -> Decl* {
       if (decl->kind == K_IMPL && s_eq(rs_type_head(decl->name), head)) {
         found = rs_child_named(decl, name);
       }
+
       j = j + 1;
     }
+
     i = i + 1;
   }
 
@@ -383,11 +415,13 @@ fn rs_find_method(head: string, name: string, arrow: bool) -> Decl* {
   if (slen(head) == 0) {
     return 0;
   }
+
   var plain: Decl* = rs_type_function(head, name, "");
   var pointer_form: Decl* = rs_type_function(head, name, "__ptr");
   if (plain != 0 && !(arrow && pointer_form != 0)) {
     return plain;
   }
+
   return pointer_form;
 }
 
@@ -399,6 +433,7 @@ export fn rs_member_of_value(resolved: RsResult*, name: string, arrow: bool,
   if (rs_builtin_member(resolved, name, member)) {
     return;
   }
+
   if (struct_decl != 0 && struct_decl->kind == K_STRUCT) {
     decl = rs_child_named(struct_decl, name);
   }
@@ -415,6 +450,7 @@ export fn rs_member_of_value(resolved: RsResult*, name: string, arrow: bool,
   if (decl == 0) {
     decl = rs_find_method(rs_type_head(resolved->text), name, arrow);
   }
+
   if (decl == 0) {
     decl = rs_impl_function(rs_type_head(resolved->text), name);
   }
@@ -436,11 +472,13 @@ export fn rs_initializer_owner(fi: FileIndex*, start: int64) -> Decl* {
     if (((Decl*)vec_get(fn_decl->locals, i))->init_t0 == start) {
       return (Decl*)vec_get(fn_decl->locals, i);
     }
+
     i = i + 1;
   }
 
   if (top != 0 && top->init_t0 == start) {
     return top;
   }
+
   return 0;
 }

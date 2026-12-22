@@ -16,10 +16,12 @@ fn hn_root(a: Arena*, d: Doc*) -> JNode* {
   if (d == 0) {
     return 0;
   }
+
   var own: string = check_ownership(d->path);
   if (slen(own) == 0) {
     return 0;
   }
+
   return json_parse(a, own);
 }
 
@@ -27,11 +29,13 @@ fn hn_in_range(range: JNode*, line: int64) -> bool {
   if (range == 0) {
     return true;
   }
+
   var lo: int64 = j_int(j_get(range, "start"), "line", 0);
   var hi: int64 = j_int(j_get(range, "end"), "line", 2147483647);
   if (hi > lo && j_int(j_get(range, "end"), "character", 1) == 0) {
     hi = hi - 1;
   }
+
   return line >= lo && line <= hi;
 }
 
@@ -55,6 +59,7 @@ fn hn_insert(recs: Vec*, r: JNode*) {
     recs->items[i] = recs->items[i - 1];
     i = i - 1;
   }
+
   recs->items[i] = r;
 }
 
@@ -63,6 +68,7 @@ fn hn_first(root: JNode*, key: string) -> JNode* {
   if (list == 0 || list->kind != J_ARR) {
     return 0;
   }
+
   return list->first;
 }
 
@@ -75,6 +81,7 @@ fn hn_pick(a: Arena*, d: Doc*, range: JNode*, recs: Vec*) {
         hn_in_range(range, line)) {
       hn_insert(recs, r);
     }
+
     r = r->next;
   }
 }
@@ -88,6 +95,7 @@ fn hn_label(b: Buf*, r: JNode*) {
       buf_str(b, "temp dropped");
       return;
     }
+
     buf_str(b, "drop");
     if (slen(subject) > 0) {
       buf_byte(b, 32);
@@ -122,6 +130,7 @@ fn hn_has(list: string, item: string, sep: string) -> bool {
     if (front && (e == slen(list) || s_starts(s_from(list, e), sep))) {
       return true;
     }
+
     i = k + 1;
   }
 
@@ -137,6 +146,7 @@ fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
     if (label->len > 0) {
       buf_str(label, ", ");
     }
+
     buf_str(label, buf_view(one));
   }
 
@@ -145,6 +155,7 @@ fn hn_add(label: Buf*, tip: Buf*, r: JNode*) {
     if (tip->len > 0) {
       buf_str(tip, "\n\n");
     }
+
     buf_str(tip, reason);
   }
 }
@@ -155,6 +166,7 @@ fn hn_line_end(d: Doc*, line: int64) -> int64 {
   while (e > d->lines.starts[line] && ch_space(s_at(t, e - 1))) {
     e = e - 1;
   }
+
   return e;
 }
 
@@ -203,6 +215,7 @@ fn hn_base(p: string) -> string {
   if (k2 > k) {
     k = k2;
   }
+
   return s_from(p, k + 1);
 }
 
@@ -227,6 +240,7 @@ fn hn_tok_at(tk: Toks*, off: int64) -> int64 {
   while (i < tk->ncode && hn_tok(tk, i)->start < off) {
     i = i + 1;
   }
+
   return i;
 }
 
@@ -253,6 +267,7 @@ fn hn_find_top(t: string, tk: Toks*, from_tok: int64, c: int32,
         depth = depth - 1;
       }
     }
+
     i = i + 1;
   }
 
@@ -270,6 +285,7 @@ fn hn_call_start(t: string, tk: Toks*, i: int64) -> int64 {
       return hn_tok(tk, k)->start;
     }
   }
+
   return -1;
 }
 
@@ -283,6 +299,7 @@ fn hn_short(s: string, other: string) -> string {
   if (slen(s) > 30 || s_find_byte(s, 10) >= 0) {
     return other;
   }
+
   return s;
 }
 
@@ -304,6 +321,7 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
   while (first < slen(t) && (s_at(t, first) == 32 || s_at(t, first) == 9)) {
     first = first + 1;
   }
+
   var indent: string = s_sub(t, ls, first);
   var kind: string = j_str(f, "kind");
   var text: string = j_str(f, "text");
@@ -344,6 +362,7 @@ fn hn_fix_edit(d: Doc*, f: JNode*, ed: Buf*, title: Buf*) -> bool {
       if (s_at(t, at) == 40) {
         a = hn_call_start(t, tk, from_tok);
       }
+
       if (a < 0) {
         return false;
       }
@@ -427,6 +446,7 @@ export fn feat_code_action(params: JNode*, out: Buf*) -> bool {
         hn_fix_edit(d, f, edit, title)) {
       hn_action(&w, d, buf_view(title), buf_view(edit));
     }
+
     f = f->next;
   }
 

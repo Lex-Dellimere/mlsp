@@ -50,9 +50,11 @@ fn st_key(p: string) -> string {
       if (c >= 65 && c <= 90) {
         k.chars[i] = (uint8)(c + 32);
       }
+
       i = i + 1;
     }
   }
+
   return k;
 }
 
@@ -99,6 +101,7 @@ fn st_refresh(e: StEnt*) -> FileIndex* {
   if (d != 0) {
     want = d->gen;
   }
+
   if (want != e->fi->gen) {
     return st_rebuild(e, d);
   }
@@ -112,6 +115,7 @@ fn st_refresh(e: StEnt*) -> FileIndex* {
   if (sys_mtime(e->fi->path) == e->mtime) {
     return e->fi;
   }
+
   return st_rebuild(e, 0);
 }
 
@@ -144,9 +148,11 @@ fn st_join(a: string, b: string) -> string {
   if (slen(a) == 0) {
     return s_dup(b);
   }
+
   if (s_at(a, slen(a) - 1) == 47) {
     return s_cat(a, b);
   }
+
   return s_cat3(a, "/", b);
 }
 
@@ -155,9 +161,11 @@ fn st_dir(p: string) -> string {
   if (k < 0) {
     return s_dup(".");
   }
+
   if (k == 0) {
     return s_dup("/");
   }
+
   return s_dup(s_sub(p, 0, k));
 }
 
@@ -166,6 +174,7 @@ fn st_real(p: string) -> string {
   if (slen(r) > 0) {
     return r;
   }
+
   s_free(r);
   return s_dup(p);
 }
@@ -175,6 +184,7 @@ fn st_cand(base: string) -> string {
   if (sys_is_file(base)) {
     return st_real(base);
   }
+
   if (s_ends(base, ".mettle")) {
     return s_dup("");
   }
@@ -196,6 +206,7 @@ fn st_put(b: Buf*, dir: string, rel: string, suffix: string) {
   if (slen(rel) > 0 && slen(dir) > 0 && s_at(dir, slen(dir) - 1) != 47) {
     buf_byte(b, 47);
   }
+
   buf_str(b, rel);
   buf_str(b, suffix);
   buf_byte(b, 10);
@@ -210,9 +221,11 @@ fn st_first(b: Buf*) -> string {
     if (slen(r) > 0) {
       return r;
     }
+
     s_free(r);
     i = e + 1;
   }
+
   return s_dup("");
 }
 
@@ -221,9 +234,11 @@ fn st_std(b: Buf*, ip: string) {
   if (slen(lib) == 0 || !s_starts(ip, "std/")) {
     return;
   }
+
   if (s_rfind_byte(ip, 46) <= s_rfind_byte(ip, 47) && !sys_is_windows()) {
     st_put(b, lib, ip, ".linux.mettle");
   }
+
   st_put(b, lib, ip, "");
 }
 
@@ -243,6 +258,7 @@ fn st_dep_line(b: Buf*, mains: Buf*, line: string, dir: string, ip: string) {
   if (eq < 0 || s_at(t, 0) == 35 || slen(value) == 0) {
     return;
   }
+
   if (!s_eq(s_trim(s_sub(t, 0, eq)), pname)) {
     return;
   }
@@ -257,6 +273,7 @@ fn st_dep_line(b: Buf*, mains: Buf*, line: string, dir: string, ip: string) {
   if (mains != 0) {
     st_put(mains, base, pname, "");
   }
+
   s_free(base);
 }
 
@@ -266,6 +283,7 @@ fn st_dep_file(b: Buf*, mains: Buf*, dir: string, ip: string) {
   if (sys_is_file(f)) {
     src = sys_read_file(f);
   }
+
   s_free(f);
   if (src == 0) {
     return;
@@ -278,6 +296,7 @@ fn st_dep_file(b: Buf*, mains: Buf*, dir: string, ip: string) {
     if (e < 0) {
       e = slen(text);
     }
+
     st_dep_line(b, mains, s_sub(text, i, e), dir, ip);
     i = e + 1;
   }
@@ -310,6 +329,7 @@ fn st_rest(b: Buf*, from: string, ip: string) {
   if (s_find_byte(ip, 47) < 0) {
     mains = buf_new(256);
   }
+
   st_deps(b, mains, from, ip);
 
   var dir: string = st_dir(from);
@@ -322,12 +342,14 @@ fn st_rest(b: Buf*, from: string, ip: string) {
     if (slen(*(string*)vec_get(v, i)) > 0) {
       st_put(b, *(string*)vec_get(v, i), ip, "");
     }
+
     i = i + 1;
   }
 
   if (cfg_roots() != 0 && slen(cfg_first_root()) > 0) {
     st_put(b, cfg_first_root(), ip, "");
   }
+
   if (mains != 0) {
     buf_bytes(b, mains->data, mains->len);
     buf_free(mains);
@@ -339,6 +361,7 @@ fn st_find(from: string, ip: string) -> string {
   if (slen(ip) == 0) {
     return s_dup("");
   }
+
   if (sys_is_abs(ip)) {
     return st_cand(ip);
   }
@@ -361,9 +384,11 @@ fn st_guard_ok(g: string) -> bool {
   if (s_eq(g, "windows")) {
     return sys_is_windows();
   }
+
   if (s_eq(g, "linux") || s_eq(g, "posix")) {
     return !sys_is_windows();
   }
+
   return slen(g) == 0 || s_eq(g, "x86_64");
 }
 
@@ -391,6 +416,7 @@ fn st_follow(cur: FileIndex*, im: Import*, seen: Map*) {
     if (st_guard_ok(im->guard)) {
       st_prog_miss = true;
     }
+
     return;
   }
 
@@ -428,6 +454,7 @@ fn st_walk(root: FileIndex*) {
       st_follow(cur, (Import*)vec_get(cur->imports, i), seen);
       i = i + 1;
     }
+
     h = h + 1;
   }
 
@@ -436,6 +463,7 @@ fn st_walk(root: FileIndex*) {
     if (seen->used[j] != (uint8)0) {
       s_free(seen->keys[j]);
     }
+
     j = j + 1;
   }
 
@@ -450,6 +478,7 @@ fn st_prog_ok(root: FileIndex*) -> bool {
   if (st_prog_root != root || st_prog_epoch != st_epoch) {
     return false;
   }
+
   if (st_prog_miss && sys_now_ms() - st_prog_at >= 1000) {
     return false;
   }
@@ -459,6 +488,7 @@ fn st_prog_ok(root: FileIndex*) -> bool {
     idx_get(((FileIndex*)vec_get(st_prog, i))->path);
     i = i + 1;
   }
+
   return st_prog_epoch == st_epoch;
 }
 
@@ -469,9 +499,11 @@ export fn idx_program(fi: FileIndex*) -> Vec* {
     st_prog_root = 0;
     return st_prog;
   }
+
   if (!st_prog_ok(fi)) {
     st_walk(fi);
   }
+
   return st_prog;
 }
 
@@ -494,9 +526,11 @@ fn st_skip_dir(dir: string, name: string) -> bool {
   if (s_at(name, 0) == 46 || s_eq(name, "node_modules")) {
     return true;
   }
+
   if (!s_eq(name, "build")) {
     return false;
   }
+
   var mark: string = st_join(dir, "mbuild.mettle");
   var found: bool = sys_is_file(mark);
   s_free(mark);
@@ -508,13 +542,16 @@ fn st_less(a: string, b: string) -> bool {
   if (slen(b) < n) {
     n = slen(b);
   }
+
   var c: int32 = 0;
   if (n > 0) {
     c = memcmp(a.chars, b.chars, n);
   }
+
   if (c != 0) {
     return c < 0;
   }
+
   return slen(a) < slen(b);
 }
 
@@ -537,8 +574,10 @@ fn st_sort(names: Vec*, kinds: Vec*) {
         st_swap(kinds, j, j - gap);
         j = j - gap;
       }
+
       i = i + 1;
     }
+
     gap = gap / 2;
   }
 }
@@ -607,6 +646,7 @@ export fn idx_shutdown() {
       s_free(e->key);
       free(e);
     }
+
     i = i + 1;
   }
 
@@ -616,6 +656,7 @@ export fn idx_shutdown() {
       free(((StWs*)st_ws_pool->vals[i])->p);
       free(st_ws_pool->vals[i]);
     }
+
     i = i + 1;
   }
 

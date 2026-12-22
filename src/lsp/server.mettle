@@ -28,8 +28,10 @@ fn add_root_uri(uri: string) {
     } else {
       cfg_add_root(p);
     }
+
     s_free(real);
   }
+
   s_free(p);
 }
 
@@ -45,6 +47,7 @@ fn want_utf8(params: JNode*) -> bool {
     if (e->kind == J_STR && s_eq(e->s, "utf-8")) {
       return true;
     }
+
     e = e->next;
   }
 
@@ -65,6 +68,7 @@ fn on_initialize(id: JNode*, params: JNode*) {
       if (ip->kind == J_STR) {
         cfg_add_import_path(ip->s);
       }
+
       ip = ip->next;
     }
   }
@@ -156,6 +160,7 @@ fn on_did_change(params: JNode*) {
                j_int(en, "line", 0), j_int(en, "character", 0),
                j_str(c, "text"));
     }
+
     c = c->next;
   }
 
@@ -169,6 +174,7 @@ fn on_did_save(params: JNode*) {
   if (d == 0) {
     return;
   }
+
   var text: JNode* = j_get(params, "text");
   if (text != 0 && text->kind == J_STR) {
     doc_replace_all(d, text->s);
@@ -184,11 +190,13 @@ fn on_did_close(params: JNode*) {
   if (d == 0) {
     return;
   }
+
   var path: string = s_dup(d->path);
   doc_close(d->uri);
   if (slen(path) > 0) {
     check_clear(path);
   }
+
   s_free(path);
 }
 
@@ -202,6 +210,7 @@ fn on_request(id: JNode*, meth: string, params: JNode*) {
     rpc_error(id, -32002, "server not initialized");
     return;
   }
+
   if (g_shutdown) {
     rpc_error(id, -32600, "server is shutting down");
     return;
@@ -220,6 +229,7 @@ fn on_request(id: JNode*, meth: string, params: JNode*) {
   } else {
     rpc_error(id, -32601, "method not found");
   }
+
   buf_free(b);
 }
 
@@ -229,6 +239,7 @@ fn on_notification(meth: string, params: JNode*) {
     if (g_shutdown) {
       g_exit_code = 0;
     }
+
     return;
   }
 
@@ -269,6 +280,7 @@ fn handle(body: string) {
   } else {
     on_notification(meth, params);
   }
+
   arena_free(a);
 }
 
@@ -289,6 +301,7 @@ export fn server_run() -> int32 {
       if (!rpc_fill()) {
         break;
       }
+
       while (!g_exit && rpc_next(body)) {
         handle(buf_view(body));
       }
@@ -299,6 +312,7 @@ export fn server_run() -> int32 {
       if (sys_revents(&fds[0], i) != 0) {
         check_pump((int64)fds[i * 2]);
       }
+
       i = i + 1;
     }
 

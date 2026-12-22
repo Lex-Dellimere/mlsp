@@ -57,6 +57,7 @@ export fn cfg_add_root(given: string) {
       s_free(p);
       return;
     }
+
     i = i + 1;
   }
 
@@ -67,6 +68,7 @@ export fn cfg_first_root() -> string {
   if (g_roots->len == 0) {
     return "";
   }
+
   return *(string*)vec_get(g_roots, 0);
 }
 
@@ -79,8 +81,10 @@ export fn cfg_in_workspace(path: string) -> bool {
         (slen(path) == slen(r) || s_at(path, slen(r)) == 47)) {
       return true;
     }
+
     i = i + 1;
   }
+
   return false;
 }
 
@@ -94,6 +98,7 @@ fn search_path(name: string) -> string {
     while (e < n && s_at(path, e) != sys_path_list_sep()) {
       e = e + 1;
     }
+
     if (e < 0) {
       e = n;
     }
@@ -105,8 +110,10 @@ fn search_path(name: string) -> string {
         s_free(path);
         return full;
       }
+
       s_free(full);
     }
+
     i = e + 1;
   }
 
@@ -119,9 +126,11 @@ fn dir_of(p: string) -> string {
   if (s_rfind_byte(p, 92) > k) {
     k = s_rfind_byte(p, 92);
   }
+
   if (k <= 0) {
     return s_dup("/");
   }
+
   return s_dup(s_sub(p, 0, k));
 }
 
@@ -135,6 +144,7 @@ fn stdlib_near(exe_dir: string) -> string {
     s_free(up);
     return real;
   }
+
   s_free(up);
 
   var local: string = s_cat(exe_dir, "/stdlib");
@@ -146,6 +156,7 @@ fn stdlib_near(exe_dir: string) -> string {
     s_free(local);
     return real2;
   }
+
   s_free(local);
   return s_dup("");
 }
@@ -161,6 +172,7 @@ fn compiler_output(compiler: string, arg1: string, arg2: string) -> Buf* {
   if (slen(a2) > 0) {
     vec_push(argv, &a2);
   }
+
   var out: Buf* = sys_run_capture(argv, 5000);
   vec_free(argv);
   return out;
@@ -182,6 +194,7 @@ fn exe_dir_from_doc(compiler: string) -> string {
     if (e < 0) {
       e = s_find_from(text, "\\..\\docs\\", k);
     }
+
     if (e > k) {
       s_free(r);
       r = s_dup(s_sub(text, k + 5, e));
@@ -211,6 +224,7 @@ fn exe_dir_from_usage(compiler: string) -> string {
         s_free(r);
         r = dir_of(real);
       }
+
       s_free(real);
     }
   }
@@ -225,6 +239,7 @@ export fn cfg_set_compiler(given: string) {
     s_free(c);
     c = sys_getenv("METTLE");
   }
+
   if (slen(c) == 0) {
     s_free(c);
     c = s_dup("mettle");
@@ -267,14 +282,17 @@ export fn cfg_set_stdlib(given: string) {
       s_free(real);
       return;
     }
+
     s_free(found);
   }
+
   s_free(real);
 
   var exe_dir: string = exe_dir_from_doc(g_compiler);
   if (slen(exe_dir) > 0) {
     g_stdlib = stdlib_near(exe_dir);
   }
+
   s_free(exe_dir);
   if (slen(g_stdlib) > 0) {
     return;
@@ -284,5 +302,6 @@ export fn cfg_set_stdlib(given: string) {
   if (slen(used) > 0) {
     g_stdlib = stdlib_near(used);
   }
+
   s_free(used);
 }
