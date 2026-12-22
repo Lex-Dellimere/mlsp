@@ -14,5 +14,5 @@ fn project() {
 }
 
 fn deps() {
-  mb_dep_path("mfmt", "../mfmt");
+  mb_dep_path("mfmt", "deps/mfmt");
 }
