@@ -26,12 +26,12 @@ struct Run {
   temp: string;
   full: bool;
   settle: bool;
-  gen: int64;
+  generation: int64;
 }
 
 struct Own {
   text: string;
-  gen: int64;
+  generation: int64;
 }
 
 // what the last check of root found in one file, as a json array
@@ -45,28 +45,28 @@ struct Published {
   files: Vec*;
 }
 
-var g_pending: Vec* = 0;
-var g_run: Run* = 0;
-var g_published: Vec* = 0;
-var g_ownership: Map* = 0;
-var g_temp_dir: string = "";
-var g_warnings: Map* = 0;
-var g_sent: Map* = 0;
+var pending: Vec* = 0;
+var current_run: Run* = 0;
+var published: Vec* = 0;
+var ownership: Map* = 0;
+var temp_dir: string = "";
+var warnings: Map* = 0;
+var sent: Map* = 0;
 
 fn check_init() {
-  if (g_pending == 0) {
-    g_pending = vec_new();
-    g_published = vec_new();
-    g_ownership = map_new(32);
-    g_warnings = map_new(32);
-    g_sent = map_new(32);
+  if (pending == 0) {
+    pending = vec_new();
+    published = vec_new();
+    ownership = map_new(32);
+    warnings = map_new(32);
+    sent = map_new(32);
   }
 }
 
-fn str_box(s: string) -> string* {
-  var p: string* = (string*)must_alloc(16);
-  *p = s;
-  return p;
+fn str_box(text: string) -> string* {
+  var box: string* = (string*)must_alloc(16);
+  *box = text;
+  return box;
 }
 
 // queues the fast check of path in place of older ones for it; settle runs the full
@@ -77,25 +77,25 @@ export fn check_request(path: string, settle: bool, delay_ms: int64) {
     return;
   }
 
-  var i: int64 = 0;
-  while (i < g_published->len) {
-    var p: Published* = (Published*)vec_get(g_published, i);
-    if (!s_eq(p->root, path) && found_in(p, path) != 0) {
-      queue_check(p->root, false, settle, delay_ms);
+  var index: int64 = 0;
+  while (index < published->len) {
+    var entry: Published* = (Published*)vec_get(published, index);
+    if (!s_eq(entry->root, path) && found_in(entry, path) != 0) {
+      queue_check(entry->root, false, settle, delay_ms);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 }
 
 fn queue_check(path: string, full: bool, settle: bool, delay_ms: int64) {
   check_forget(path);
-  var np: Pending* = new Pending;
-  np->path = s_dup(path);
-  np->full = full;
-  np->settle = settle;
-  np->due = sys_now_ms() + delay_ms;
-  vec_push(g_pending, np);
+  var item: Pending* = new Pending;
+  item->path = s_dup(path);
+  item->full = full;
+  item->settle = settle;
+  item->due = sys_now_ms() + delay_ms;
+  vec_push(pending, item);
 }
 
 export fn check_quiet_ms() -> int64 {
@@ -105,19 +105,19 @@ export fn check_quiet_ms() -> int64 {
 // stops any queued or running check of path
 export fn check_forget(path: string) {
   check_init();
-  if (g_run != 0 && s_eq(g_run->path, path)) {
+  if (current_run != 0 && s_eq(current_run->path, path)) {
     run_cancel();
   }
 
-  var i: int64 = 0;
-  while (i < g_pending->len) {
-    var p: Pending* = (Pending*)vec_get(g_pending, i);
-    if (s_eq(p->path, path)) {
-      s_free(p->path);
-      free(p);
-      vec_remove(g_pending, i);
+  var index: int64 = 0;
+  while (index < pending->len) {
+    var item: Pending* = (Pending*)vec_get(pending, index);
+    if (s_eq(item->path, path)) {
+      s_free(item->path);
+      free(item);
+      vec_remove(pending, index);
     } else {
-      i = i + 1;
+      index = index + 1;
     }
   }
 }
@@ -125,16 +125,16 @@ export fn check_forget(path: string) {
 // milliseconds until the next queued check is due, or -1
 export fn check_wait_ms() -> int64 {
   check_init();
-  if (g_run != 0 || g_pending->len == 0) {
+  if (current_run != 0 || pending->len == 0) {
     return -1;
   }
 
   var now: int64 = sys_now_ms();
   var best: int64 = -1;
-  var i: int64 = 0;
-  while (i < g_pending->len) {
-    var p: Pending* = (Pending*)vec_get(g_pending, i);
-    var left: int64 = p->due - now;
+  var index: int64 = 0;
+  while (index < pending->len) {
+    var item: Pending* = (Pending*)vec_get(pending, index);
+    var left: int64 = item->due - now;
     if (left < 0) {
       left = 0;
     }
@@ -143,95 +143,95 @@ export fn check_wait_ms() -> int64 {
       best = left;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return best;
 }
 
 export fn check_busy() -> bool {
-  return g_run != 0 || (g_pending != 0 && g_pending->len > 0);
+  return current_run != 0 || (pending != 0 && pending->len > 0);
 }
 
 // starts the next due check when nothing is running
 export fn check_tick() {
   check_init();
-  if (g_run != 0) {
+  if (current_run != 0) {
     return;
   }
 
   var now: int64 = sys_now_ms();
-  var i: int64 = 0;
-  while (i < g_pending->len) {
-    var p: Pending* = (Pending*)vec_get(g_pending, i);
-    if (p->due <= now) {
-      vec_remove(g_pending, i);
-      run_start(p->path, p->full, p->settle);
-      s_free(p->path);
-      free(p);
+  var index: int64 = 0;
+  while (index < pending->len) {
+    var item: Pending* = (Pending*)vec_get(pending, index);
+    if (item->due <= now) {
+      vec_remove(pending, index);
+      run_start(item->path, item->full, item->settle);
+      s_free(item->path);
+      free(item);
       return;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 }
 
 // the child pipes to watch, as fd and events pairs
 export fn check_fds(fds: int32*, at: int64) -> int64 {
-  if (g_run == 0) {
+  if (current_run == 0) {
     return 0;
   }
 
-  var n: int64 = 0;
-  if (g_run->child->out_fd >= 0) {
-    fds[(at + n) * 2] = (int32)g_run->child->out_fd;
-    fds[(at + n) * 2 + 1] = POLL_IN;
-    n = n + 1;
+  var count: int64 = 0;
+  if (current_run->child->out_fd >= 0) {
+    fds[(at + count) * 2] = (int32)current_run->child->out_fd;
+    fds[(at + count) * 2 + 1] = POLL_IN;
+    count = count + 1;
   }
 
-  if (g_run->child->err_fd >= 0) {
-    fds[(at + n) * 2] = (int32)g_run->child->err_fd;
-    fds[(at + n) * 2 + 1] = POLL_IN;
-    n = n + 1;
+  if (current_run->child->err_fd >= 0) {
+    fds[(at + count) * 2] = (int32)current_run->child->err_fd;
+    fds[(at + count) * 2 + 1] = POLL_IN;
+    count = count + 1;
   }
 
-  return n;
+  return count;
 }
 
 export fn check_pump(fd: int64) {
-  if (g_run == 0) {
+  if (current_run == 0) {
     return;
   }
 
-  var c: Child* = g_run->child;
-  if (fd == c->out_fd) {
-    sys_child_pump(&c->out_fd, c->out);
-  } else if (fd == c->err_fd) {
-    sys_child_pump(&c->err_fd, c->err);
+  var child: Child* = current_run->child;
+  if (fd == child->out_fd) {
+    sys_child_pump(&child->out_fd, child->out);
+  } else if (fd == child->err_fd) {
+    sys_child_pump(&child->err_fd, child->err);
   }
 
-  if (c->out_fd < 0 && c->err_fd < 0) {
-    sys_child_finish(c);
+  if (child->out_fd < 0 && child->err_fd < 0) {
+    sys_child_finish(child);
     run_done();
   }
 }
 
-fn base_name(p: string) -> string {
-  var k: int64 = s_rfind_byte(p, 47);
-  return s_from(p, k + 1);
+fn base_name(path: string) -> string {
+  var slash: int64 = s_rfind_byte(path, 47);
+  return s_from(path, slash + 1);
 }
 
-fn dir_name(p: string) -> string {
-  var k: int64 = s_rfind_byte(p, 47);
-  if (k < 0) {
+fn dir_name(path: string) -> string {
+  var slash: int64 = s_rfind_byte(path, 47);
+  if (slash < 0) {
     return ".";
   }
 
-  if (k == 0) {
+  if (slash == 0) {
     return "/";
   }
 
-  return s_sub(p, 0, k);
+  return s_sub(path, 0, slash);
 }
 
 fn hidden_path(path: string) -> string {
@@ -242,30 +242,30 @@ fn hidden_path(path: string) -> string {
     base = s_sub(base, 0, slen(base) - 7);
   }
 
-  var b: Buf* = buf_new(slen(path) + 32);
-  buf_str(b, dir);
-  buf_str(b, "/.");
-  buf_str(b, base);
-  buf_str(b, ".mlsp.mettle");
-  var r: string = s_dup(buf_view(b));
-  buf_free(b);
-  return r;
+  var buf: Buf* = buf_new(slen(path) + 32);
+  buf_str(buf, dir);
+  buf_str(buf, "/.");
+  buf_str(buf, base);
+  buf_str(buf, ".mlsp.mettle");
+  var hidden: string = s_dup(buf_view(buf));
+  buf_free(buf);
+  return hidden;
 }
 
 fn temp_path(path: string) -> string {
-  if (slen(g_temp_dir) == 0) {
-    var t: string = sys_temp_dir();
-    var b: Buf* = buf_new(64);
-    buf_str(b, t);
-    buf_str(b, "/mlsp-");
-    buf_int(b, sys_pid());
-    g_temp_dir = s_dup(buf_view(b));
-    buf_free(b);
-    s_free(t);
-    sys_mkdir(g_temp_dir);
+  if (slen(temp_dir) == 0) {
+    var system_temp: string = sys_temp_dir();
+    var buf: Buf* = buf_new(64);
+    buf_str(buf, system_temp);
+    buf_str(buf, "/mlsp-");
+    buf_int(buf, sys_pid());
+    temp_dir = s_dup(buf_view(buf));
+    buf_free(buf);
+    s_free(system_temp);
+    sys_mkdir(temp_dir);
   }
 
-  return s_cat3(g_temp_dir, "/", base_name(path));
+  return s_cat3(temp_dir, "/", base_name(path));
 }
 
 fn same_as_disk(path: string, text: string) -> bool {
@@ -280,120 +280,120 @@ fn same_as_disk(path: string, text: string) -> bool {
 }
 
 fn run_start(path: string, full: bool, settle: bool) {
-  var r: Run* = new Run;
-  r->path = s_dup(path);
-  r->full = full;
-  r->settle = settle;
-  r->gen = -1;
-  r->temp = s_dup("");
-  r->checked = s_dup(path);
+  var run: Run* = new Run;
+  run->path = s_dup(path);
+  run->full = full;
+  run->settle = settle;
+  run->generation = -1;
+  run->temp = s_dup("");
+  run->checked = s_dup(path);
 
   var extra_dir: string = "";
-  var d: Doc* = doc_by_path(path);
-  if (d != 0) {
-    r->gen = d->gen;
-    var text: string = doc_text(d);
+  var doc: Doc* = doc_by_path(path);
+  if (doc != 0) {
+    run->generation = doc->gen;
+    var text: string = doc_text(doc);
     if (!same_as_disk(path, text)) {
-      var h: string = hidden_path(path);
-      if (!sys_dir_writable(dir_name(path)) || !sys_write_file(h, text)) {
-        s_free(h);
-        h = temp_path(path);
+      var hidden: string = hidden_path(path);
+      if (!sys_dir_writable(dir_name(path)) || !sys_write_file(hidden, text)) {
+        s_free(hidden);
+        hidden = temp_path(path);
         extra_dir = dir_name(path);
-        if (!sys_write_file(h, text)) {
-          s_free(h);
-          h = s_dup("");
+        if (!sys_write_file(hidden, text)) {
+          s_free(hidden);
+          hidden = s_dup("");
         }
       }
 
-      if (slen(h) > 0) {
-        s_free(r->temp);
-        r->temp = h;
-        s_free(r->checked);
-        r->checked = s_dup(h);
+      if (slen(hidden) > 0) {
+        s_free(run->temp);
+        run->temp = hidden;
+        s_free(run->checked);
+        run->checked = s_dup(hidden);
       } else {
-        s_free(h);
+        s_free(hidden);
       }
     }
   }
 
   var argv: Vec* = vec_new();
-  var a_comp: string = cfg_compiler();
-  var a_fmt: string = "--error-format=json";
-  var a_own: string = "--ownership-json";
-  var a_o: string = "-o";
-  var a_null: string = sys_null_device();
-  var a_std: string = "--stdlib";
-  var a_inc: string = "-I";
+  var compiler_arg: string = cfg_compiler();
+  var format_flag: string = "--error-format=json";
+  var ownership_flag: string = "--ownership-json";
+  var output_flag: string = "-o";
+  var null_device: string = sys_null_device();
+  var stdlib_flag: string = "--stdlib";
+  var include_flag: string = "-I";
 
-  vec_push(argv, &a_comp);
-  vec_push(argv, &a_fmt);
+  vec_push(argv, &compiler_arg);
+  vec_push(argv, &format_flag);
   if (full) {
-    vec_push(argv, &a_o);
-    vec_push(argv, &a_null);
+    vec_push(argv, &output_flag);
+    vec_push(argv, &null_device);
   } else {
-    vec_push(argv, &a_own);
+    vec_push(argv, &ownership_flag);
   }
 
   var stdlib: string = cfg_stdlib();
   if (cfg_stdlib_given()) {
-    vec_push(argv, &a_std);
+    vec_push(argv, &stdlib_flag);
     vec_push(argv, &stdlib);
   }
 
-  var ips: Vec* = cfg_import_paths();
-  var i: int64 = 0;
-  while (i < ips->len) {
-    vec_push(argv, &a_inc);
-    vec_push(argv, vec_get(ips, i));
-    i = i + 1;
+  var import_paths: Vec* = cfg_import_paths();
+  var index: int64 = 0;
+  while (index < import_paths->len) {
+    vec_push(argv, &include_flag);
+    vec_push(argv, vec_get(import_paths, index));
+    index = index + 1;
   }
 
   if (slen(extra_dir) > 0) {
-    vec_push(argv, &a_inc);
+    vec_push(argv, &include_flag);
     vec_push(argv, &extra_dir);
   }
 
-  vec_push(argv, &r->checked);
+  vec_push(argv, &run->checked);
 
   var cwd: string = cfg_first_root();
   if (slen(cwd) == 0) {
     cwd = dir_name(path);
   }
 
-  r->child = sys_spawn(argv, cwd);
+  run->child = sys_spawn(argv, cwd);
   vec_free(argv);
-  if (r->child == 0) {
+  if (run->child == 0) {
     rpc_log("mlsp: cannot start the compiler");
-    run_free(r);
+    run_free(run);
     return;
   }
 
-  g_run = r;
+  current_run = run;
 }
 
-fn run_free(r: Run*) {
-  if (slen(r->temp) > 0) {
-    sys_remove(r->temp);
+fn run_free(run: Run*) {
+  if (slen(run->temp) > 0) {
+    sys_remove(run->temp);
   }
 
-  s_free(r->temp);
-  s_free(r->path);
-  s_free(r->checked);
-  if (r->child != 0) {
-    sys_child_free(r->child);
+  s_free(run->temp);
+  s_free(run->path);
+  s_free(run->checked);
+  if (run->child != 0) {
+    sys_child_free(run->child);
   }
 
-  free(r);
+  free(run);
 }
 
 fn run_cancel() {
-  if (g_run == 0) {
+  if (current_run == 0) {
     return;
   }
 
-  sys_child_kill(g_run->child);
-  run_free(g_run);
-  g_run = 0;
+  sys_child_kill(current_run->child);
+  run_free(current_run);
+  current_run = 0;
 }
 
 export fn check_shutdown() {
@@ -406,105 +406,105 @@ struct Group {
 }
 
 fn group_for(groups: Vec*, path: string) -> Group* {
-  var i: int64 = 0;
-  while (i < groups->len) {
-    var g: Group* = (Group*)vec_get(groups, i);
-    if (s_eq(g->path, path)) {
-      return g;
+  var index: int64 = 0;
+  while (index < groups->len) {
+    var group: Group* = (Group*)vec_get(groups, index);
+    if (s_eq(group->path, path)) {
+      return group;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
-  var ng: Group* = new Group;
-  ng->path = path;
-  ng->items = vec_new();
-  vec_push(groups, ng);
-  return ng;
+  var created: Group* = new Group;
+  created->path = path;
+  created->items = vec_new();
+  vec_push(groups, created);
+  return created;
 }
 
-fn map_note_files(d: JNode*, from: string, to: string) {
-  var notes: JNode* = j_get(d, "notes");
+fn map_note_files(diagnostic: JNode*, from: string, to: string) {
+  var notes: JNode* = j_get(diagnostic, "notes");
   if (notes == 0) {
     return;
   }
 
-  var nt: JNode* = notes->first;
-  while (nt != 0) {
-    var f: JNode* = j_get(nt, "file");
-    if (f != 0 && f->kind == J_STR && s_eq(f->s, from)) {
-      f->s = to;
+  var note: JNode* = notes->first;
+  while (note != 0) {
+    var file: JNode* = j_get(note, "file");
+    if (file != 0 && file->kind == J_STR && s_eq(file->s, from)) {
+      file->s = to;
     }
 
-    nt = nt->next;
+    note = note->next;
   }
 }
 
 fn run_done() {
-  var r: Run* = g_run;
-  g_run = 0;
-  var a: Arena* = arena_init(65536);
+  var run: Run* = current_run;
+  current_run = 0;
+  var arena: Arena* = arena_init(65536);
   var groups: Vec* = vec_new();
-  group_for(groups, r->path);
-  var err: string = buf_view(r->child->err);
+  group_for(groups, run->path);
+  var stderr_text: string = buf_view(run->child->err);
   var errors: int64 = 0;
-  var i: int64 = 0;
-  var n: int64 = slen(err);
+  var line_start: int64 = 0;
+  var length: int64 = slen(stderr_text);
 
-  while (i < n) {
-    var e: int64 = s_find_from(err, "\n", i);
-    if (e < 0) {
-      e = n;
+  while (line_start < length) {
+    var line_end: int64 = s_find_from(stderr_text, "\n", line_start);
+    if (line_end < 0) {
+      line_end = length;
     }
 
-    var line: string = s_trim(s_sub(err, i, e));
+    var line: string = s_trim(s_sub(stderr_text, line_start, line_end));
     if (slen(line) > 0 && s_at(line, 0) == 123) {
-      var d: JNode* = json_parse(a, line);
-      if (d != 0 && j_get(d, "severity") != 0) {
-        var file: string = j_str(d, "file");
-        if (s_eq(file, r->checked)) {
-          file = r->path;
+      var diagnostic: JNode* = json_parse(arena, line);
+      if (diagnostic != 0 && j_get(diagnostic, "severity") != 0) {
+        var file: string = j_str(diagnostic, "file");
+        if (s_eq(file, run->checked)) {
+          file = run->path;
         }
 
-        if (s_eq(j_str(d, "severity"), "error")) {
+        if (s_eq(j_str(diagnostic, "severity"), "error")) {
           errors = errors + 1;
         }
 
-        map_note_files(d, r->checked, r->path);
-        vec_push(group_for(groups, file)->items, d);
+        map_note_files(diagnostic, run->checked, run->path);
+        vec_push(group_for(groups, file)->items, diagnostic);
       }
     }
 
-    i = e + 1;
+    line_start = line_end + 1;
   }
 
   var root: Group* = (Group*)vec_get(groups, 0);
-  if (r->full) {
-    store_warnings(r->path, root->items);
+  if (run->full) {
+    store_warnings(run->path, root->items);
   } else {
-    var own: string = s_trim(buf_view(r->child->out));
-    store_ownership(r->path, own, r->gen);
+    var own: string = s_trim(buf_view(run->child->out));
+    store_ownership(run->path, own, run->generation);
     if (errors == 0) {
-      load_warnings(a, r->path, root->items);
+      load_warnings(arena, run->path, root->items);
     }
   }
 
-  publish_groups(r, groups);
-  var follow: bool = !r->full && (errors == 0 || r->settle);
-  var settle: bool = r->settle;
-  var follow_path: string = s_dup(r->path);
+  publish_groups(run, groups);
+  var follow: bool = !run->full && (errors == 0 || run->settle);
+  var settle: bool = run->settle;
+  var follow_path: string = s_dup(run->path);
 
-  i = 0;
-  while (i < groups->len) {
-    var g: Group* = (Group*)vec_get(groups, i);
-    vec_free(g->items);
-    free(g);
-    i = i + 1;
+  line_start = 0;
+  while (line_start < groups->len) {
+    var group: Group* = (Group*)vec_get(groups, line_start);
+    vec_free(group->items);
+    free(group);
+    line_start = line_start + 1;
   }
 
   vec_free(groups);
-  arena_free(a);
-  run_free(r);
+  arena_free(arena);
+  run_free(run);
 
   if (follow) {
     queue_check(follow_path, true, settle, 0);
@@ -513,8 +513,8 @@ fn run_done() {
   s_free(follow_path);
 }
 
-fn store_text(m: Map*, path: string, text: string) {
-  var old: string* = (string*)map_get(m, path);
+fn store_text(table: Map*, path: string, text: string) {
+  var old: string* = (string*)map_get(table, path);
   if (old != 0) {
     s_free(*old);
     *old = s_dup(text);
@@ -522,114 +522,114 @@ fn store_text(m: Map*, path: string, text: string) {
   }
 
   var key: string = s_dup(path);
-  map_put(m, key, str_box(s_dup(text)));
+  map_put(table, key, str_box(s_dup(text)));
 }
 
 fn store_warnings(path: string, items: Vec*) {
-  var b: Buf* = buf_new(256);
-  var w: JW = jw_new(b);
-  jw_arr(&w);
+  var buf: Buf* = buf_new(256);
+  var writer: JW = jw_new(buf);
+  jw_arr(&writer);
 
-  var i: int64 = 0;
-  while (i < items->len) {
-    var d: JNode* = (JNode*)vec_get(items, i);
-    if (!s_eq(j_str(d, "severity"), "error")) {
-      jw_node(&w, d);
+  var index: int64 = 0;
+  while (index < items->len) {
+    var diagnostic: JNode* = (JNode*)vec_get(items, index);
+    if (!s_eq(j_str(diagnostic, "severity"), "error")) {
+      jw_node(&writer, diagnostic);
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
-  jw_end_arr(&w);
-  store_text(g_warnings, path, buf_view(b));
-  buf_free(b);
+  jw_end_arr(&writer);
+  store_text(warnings, path, buf_view(buf));
+  buf_free(buf);
 }
 
 // a clean fast check keeps the warnings the last full check found
-fn load_warnings(a: Arena*, path: string, items: Vec*) {
-  var p: string* = (string*)map_get(g_warnings, path);
-  if (p == 0) {
+fn load_warnings(arena: Arena*, path: string, items: Vec*) {
+  var saved: string* = (string*)map_get(warnings, path);
+  if (saved == 0) {
     return;
   }
 
-  var arr: JNode* = json_parse(a, *p);
-  if (arr == 0) {
+  var array: JNode* = json_parse(arena, *saved);
+  if (array == 0) {
     return;
   }
 
-  var d: JNode* = arr->first;
-  while (d != 0) {
-    vec_push(items, d);
-    d = d->next;
+  var diagnostic: JNode* = array->first;
+  while (diagnostic != 0) {
+    vec_push(items, diagnostic);
+    diagnostic = diagnostic->next;
   }
 }
 
-fn store_ownership(path: string, text: string, gen: int64) {
-  var old: Own* = (Own*)map_get(g_ownership, path);
+fn store_ownership(path: string, text: string, generation: int64) {
+  var old: Own* = (Own*)map_get(ownership, path);
   if (old != 0) {
     s_free(old->text);
     old->text = s_dup(text);
-    old->gen = gen;
+    old->generation = generation;
     return;
   }
 
-  var o: Own* = new Own;
-  o->text = s_dup(text);
-  o->gen = gen;
-  map_put(g_ownership, s_dup(path), o);
+  var record: Own* = new Own;
+  record->text = s_dup(text);
+  record->generation = generation;
+  map_put(ownership, s_dup(path), record);
 }
 
 // the last ownership record text for path, or an empty string
 export fn check_ownership(path: string) -> string {
   check_init();
-  var o: Own* = (Own*)map_get(g_ownership, path);
-  if (o == 0) {
+  var record: Own* = (Own*)map_get(ownership, path);
+  if (record == 0) {
     return "";
   }
 
-  return o->text;
+  return record->text;
 }
 
 // the Doc.gen those records were computed from, or -1
 export fn check_ownership_gen(path: string) -> int64 {
   check_init();
-  var o: Own* = (Own*)map_get(g_ownership, path);
-  if (o == 0) {
+  var record: Own* = (Own*)map_get(ownership, path);
+  if (record == 0) {
     return -1;
   }
 
-  return o->gen;
+  return record->generation;
 }
 
 fn file_text_for(path: string, hold: Vec*) -> string {
-  var d: Doc* = doc_by_path(path);
-  if (d != 0) {
-    return doc_text(d);
+  var doc: Doc* = doc_by_path(path);
+  if (doc != 0) {
+    return doc_text(doc);
   }
 
-  var b: Buf* = sys_read_file(path);
-  if (b == 0) {
+  var buf: Buf* = sys_read_file(path);
+  if (buf == 0) {
     return "";
   }
 
-  vec_push(hold, b);
-  return buf_view(b);
+  vec_push(hold, buf);
+  return buf_view(buf);
 }
 
 // the quoted name in a message, as in "Undefined function 'bumpy'"
 fn quoted_name(msg: string) -> string {
-  var a: int64 = s_find_byte(msg, 39);
-  if (a < 0) {
+  var open_quote: int64 = s_find_byte(msg, 39);
+  if (open_quote < 0) {
     return "";
   }
 
-  var rest: string = s_from(msg, a + 1);
-  var e: int64 = s_find_byte(rest, 39);
-  if (e <= 0) {
+  var rest: string = s_from(msg, open_quote + 1);
+  var close_quote: int64 = s_find_byte(rest, 39);
+  if (close_quote <= 0) {
     return "";
   }
 
-  var name: string = s_sub(rest, 0, e);
+  var name: string = s_sub(rest, 0, close_quote);
   if (!is_ident_name(name)) {
     return "";
   }
@@ -637,399 +637,421 @@ fn quoted_name(msg: string) -> string {
   return name;
 }
 
-// the offset of name as a whole word in s, or -1
-fn find_word(s: string, name: string) -> int64 {
-  var i: int64 = 0;
+// the offset of name as a whole word in text, or -1
+fn find_word(text: string, name: string) -> int64 {
+  var from: int64 = 0;
   while (true) {
-    var k: int64 = s_find_from(s, name, i);
-    if (k < 0) {
+    var found: int64 = s_find_from(text, name, from);
+    if (found < 0) {
       return -1;
     }
 
-    var e: int64 = k + slen(name);
-    var left_ok: bool = k == 0 || !ch_ident(s_at(s, k - 1));
-    var right_ok: bool = e >= slen(s) || !ch_ident(s_at(s, e));
+    var end: int64 = found + slen(name);
+    var left_ok: bool = found == 0 || !ch_ident(s_at(text, found - 1));
+    var right_ok: bool = end >= slen(text) || !ch_ident(s_at(text, end));
     if (left_ok && right_ok) {
-      return k;
+      return found;
     }
 
-    i = k + 1;
+    from = found + 1;
   }
 
   return -1;
 }
 
-fn write_range(w: JW*, path: string, line: int64, col: int64, len: int64,
-               msg: string, hold: Vec*) {
+fn write_range(
+  writer: JW*,
+  path: string,
+  line: int64,
+  col: int64,
+  len: int64,
+  msg: string,
+  hold: Vec*
+) {
   var text: string = file_text_for(path, hold);
-  var l: Lines;
-  l.starts = 0;
-  l.n = 0;
-  l.cap = 0;
-  lines_build(&l, text);
+  var table: Lines;
+  table.starts = 0;
+  table.n = 0;
+  table.cap = 0;
+  lines_build(&table, text);
 
-  var ln: int64 = line - 1;
-  if (ln < 0) {
-    ln = 0;
+  var line_index: int64 = line - 1;
+  if (line_index < 0) {
+    line_index = 0;
   }
 
-  if (ln >= l.n) {
-    ln = l.n - 1;
+  if (line_index >= table.n) {
+    line_index = table.n - 1;
   }
 
-  var ls: int64 = l.starts[ln];
-  var le: int64 = line_end(&l, text, ln);
-  var off: int64 = ls + col - 1;
-  if (off > le) {
-    off = le;
+  var line_start: int64 = table.starts[line_index];
+  var line_limit: int64 = line_end(&table, text, line_index);
+  var offset: int64 = line_start + col - 1;
+  if (offset > line_limit) {
+    offset = line_limit;
   }
 
-  if (off < ls) {
-    off = ls;
+  if (offset < line_start) {
+    offset = line_start;
   }
 
   var name: string = quoted_name(msg);
-  var nl: int64 = slen(name);
-  var end: int64 = off + len;
-  if (nl > 0 && !s_starts(s_from(text, off), name)) {
-    if (off - nl >= ls && s_eq(s_sub(text, off - nl, off), name)) {
-      off = off - nl;
-      end = off + nl;
-    } else if (off < le && s_at(text, off) == 34) {
-      var at: int64 = find_word(s_sub(text, off, le), name);
+  var name_length: int64 = slen(name);
+  var end: int64 = offset + len;
+  if (name_length > 0 && !s_starts(s_from(text, offset), name)) {
+    if (offset - name_length >= line_start &&
+        s_eq(s_sub(text, offset - name_length, offset), name)) {
+      offset = offset - name_length;
+      end = offset + name_length;
+    } else if (offset < line_limit && s_at(text, offset) == 34) {
+      var at: int64 = find_word(s_sub(text, offset, line_limit), name);
       if (at >= 0) {
-        off = off + at;
-        end = off + nl;
+        offset = offset + at;
+        end = offset + name_length;
       }
     }
   }
 
-  if (end > le && le > off) {
-    end = le;
+  if (end > line_limit && line_limit > offset) {
+    end = line_limit;
   }
 
   if (end > slen(text)) {
     end = slen(text);
   }
 
-  var p0: Pos = off_to_pos(&l, text, off);
-  var p1: Pos = off_to_pos(&l, text, end);
-  lines_free(&l);
+  var start_pos: Pos = off_to_pos(&table, text, offset);
+  var end_pos: Pos = off_to_pos(&table, text, end);
+  lines_free(&table);
 
-  jw_key(w, "range");
-  jw_obj(w);
-  jw_key(w, "start");
-  jw_obj(w);
-  jw_kint(w, "line", p0.line);
-  jw_kint(w, "character", p0.ch);
-  jw_end_obj(w);
+  jw_key(writer, "range");
+  jw_obj(writer);
+  jw_key(writer, "start");
+  jw_obj(writer);
+  jw_kint(writer, "line", start_pos.line);
+  jw_kint(writer, "character", start_pos.ch);
+  jw_end_obj(writer);
 
-  jw_key(w, "end");
-  jw_obj(w);
-  jw_kint(w, "line", p1.line);
-  jw_kint(w, "character", p1.ch);
-  jw_end_obj(w);
-  jw_end_obj(w);
+  jw_key(writer, "end");
+  jw_obj(writer);
+  jw_kint(writer, "line", end_pos.line);
+  jw_kint(writer, "character", end_pos.ch);
+  jw_end_obj(writer);
+  jw_end_obj(writer);
 }
 
-fn write_diag(w: JW*, d: JNode*, path: string, hold: Vec*) {
-  jw_obj(w);
-  write_range(w, path, j_int(d, "line", 1), j_int(d, "column", 1),
-              j_int(d, "length", 1), j_str(d, "message"), hold);
+fn write_diagnostic(writer: JW*, diagnostic: JNode*, path: string, hold: Vec*) {
+  jw_obj(writer);
+  write_range(
+    writer,
+    path,
+    j_int(diagnostic, "line", 1),
+    j_int(diagnostic, "column", 1),
+    j_int(diagnostic, "length", 1),
+    j_str(diagnostic, "message"),
+    hold
+  );
 
-  var sev: string = j_str(d, "severity");
+  var severity: string = j_str(diagnostic, "severity");
   var level: int64 = 3;
-  if (s_eq(sev, "error")) {
+  if (s_eq(severity, "error")) {
     level = 1;
-  } else if (s_eq(sev, "warning")) {
+  } else if (s_eq(severity, "warning")) {
     level = 2;
   }
 
-  jw_kint(w, "severity", level);
+  jw_kint(writer, "severity", level);
 
-  var code: string = j_str(d, "code");
+  var code: string = j_str(diagnostic, "code");
   if (slen(code) > 0) {
-    jw_kstr(w, "code", code);
+    jw_kstr(writer, "code", code);
   }
 
-  jw_kstr(w, "source", "mettle");
+  jw_kstr(writer, "source", "mettle");
 
   var msg: Buf* = buf_new(256);
-  buf_str(msg, j_str(d, "message"));
-  var label: string = j_str(d, "label");
+  buf_str(msg, j_str(diagnostic, "message"));
+  var label: string = j_str(diagnostic, "label");
   if (slen(label) > 0) {
     buf_str(msg, "\n");
     buf_str(msg, label);
   }
 
-  var help: string = j_str(d, "help");
+  var help: string = j_str(diagnostic, "help");
   if (slen(help) > 0) {
     buf_str(msg, "\nhelp: ");
     buf_str(msg, help);
   }
 
-  var notes: JNode* = j_get(d, "notes");
+  var notes: JNode* = j_get(diagnostic, "notes");
   var related: int64 = 0;
   if (notes != 0) {
-    var nt: JNode* = notes->first;
-    while (nt != 0) {
-      if (slen(j_str(nt, "file")) == 0) {
+    var note: JNode* = notes->first;
+    while (note != 0) {
+      if (slen(j_str(note, "file")) == 0) {
         buf_str(msg, "\nnote: ");
-        buf_str(msg, j_str(nt, "message"));
+        buf_str(msg, j_str(note, "message"));
       } else {
         related = related + 1;
       }
 
-      nt = nt->next;
+      note = note->next;
     }
   }
 
-  jw_kstr(w, "message", buf_view(msg));
+  jw_kstr(writer, "message", buf_view(msg));
   buf_free(msg);
 
   if (related > 0) {
-    jw_key(w, "relatedInformation");
-    jw_arr(w);
-    var nt2: JNode* = notes->first;
-    while (nt2 != 0) {
-      var nf: string = j_str(nt2, "file");
-      if (slen(nf) > 0) {
-        jw_obj(w);
-        jw_key(w, "location");
-        jw_obj(w);
-        var uri: string = path_to_uri(nf);
-        jw_kstr(w, "uri", uri);
+    jw_key(writer, "relatedInformation");
+    jw_arr(writer);
+    var related_note: JNode* = notes->first;
+    while (related_note != 0) {
+      var note_file: string = j_str(related_note, "file");
+      if (slen(note_file) > 0) {
+        jw_obj(writer);
+        jw_key(writer, "location");
+        jw_obj(writer);
+        var uri: string = path_to_uri(note_file);
+        jw_kstr(writer, "uri", uri);
         s_free(uri);
-        write_range(w, nf, j_int(nt2, "line", 1), j_int(nt2, "column", 1),
-                    j_int(nt2, "length", 1), j_str(nt2, "message"), hold);
-        jw_end_obj(w);
-        jw_kstr(w, "message", j_str(nt2, "message"));
-        jw_end_obj(w);
+        write_range(
+          writer,
+          note_file,
+          j_int(related_note, "line", 1),
+          j_int(related_note, "column", 1),
+          j_int(related_note, "length", 1),
+          j_str(related_note, "message"),
+          hold
+        );
+        jw_end_obj(writer);
+        jw_kstr(writer, "message", j_str(related_note, "message"));
+        jw_end_obj(writer);
       }
 
-      nt2 = nt2->next;
+      related_note = related_note->next;
     }
 
-    jw_end_arr(w);
+    jw_end_arr(writer);
   }
 
-  jw_end_obj(w);
+  jw_end_obj(writer);
 }
 
-fn send_diags(path: string, items: Vec*, skip_same: bool) {
+fn send_diagnostics(path: string, items: Vec*, skip_same: bool) {
   check_init();
   var hold: Vec* = vec_new();
-  var b: Buf* = buf_new(1024);
-  var w: JW = jw_new(b);
-  jw_obj(&w);
+  var buf: Buf* = buf_new(1024);
+  var writer: JW = jw_new(buf);
+  jw_obj(&writer);
   var uri: string = path_to_uri(path);
-  jw_kstr(&w, "uri", uri);
+  jw_kstr(&writer, "uri", uri);
   s_free(uri);
 
-  jw_key(&w, "diagnostics");
-  jw_arr(&w);
-  var i: int64 = 0;
-  while (items != 0 && i < items->len) {
-    write_diag(&w, (JNode*)vec_get(items, i), path, hold);
-    i = i + 1;
+  jw_key(&writer, "diagnostics");
+  jw_arr(&writer);
+  var index: int64 = 0;
+  while (items != 0 && index < items->len) {
+    write_diagnostic(&writer, (JNode*)vec_get(items, index), path, hold);
+    index = index + 1;
   }
 
-  jw_end_arr(&w);
-  jw_end_obj(&w);
+  jw_end_arr(&writer);
+  jw_end_obj(&writer);
 
-  var last: string* = (string*)map_get(g_sent, path);
-  if (!skip_same || last == 0 || !s_eq(*last, buf_view(b))) {
-    store_text(g_sent, path, buf_view(b));
-    rpc_notify("textDocument/publishDiagnostics", buf_view(b));
+  var last: string* = (string*)map_get(sent, path);
+  if (!skip_same || last == 0 || !s_eq(*last, buf_view(buf))) {
+    store_text(sent, path, buf_view(buf));
+    rpc_notify("textDocument/publishDiagnostics", buf_view(buf));
   }
 
-  buf_free(b);
+  buf_free(buf);
 
-  i = 0;
-  while (i < hold->len) {
-    buf_free((Buf*)vec_get(hold, i));
-    i = i + 1;
+  index = 0;
+  while (index < hold->len) {
+    buf_free((Buf*)vec_get(hold, index));
+    index = index + 1;
   }
 
   vec_free(hold);
 }
 
 fn published_at(root: string) -> int64 {
-  var i: int64 = 0;
-  while (i < g_published->len) {
-    var p: Published* = (Published*)vec_get(g_published, i);
-    if (s_eq(p->root, root)) {
-      return i;
+  var index: int64 = 0;
+  while (index < published->len) {
+    var entry: Published* = (Published*)vec_get(published, index);
+    if (s_eq(entry->root, root)) {
+      return index;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return -1;
 }
 
-fn found_in(p: Published*, path: string) -> Found* {
-  var i: int64 = 0;
-  while (i < p->files->len) {
-    var f: Found* = (Found*)vec_get(p->files, i);
-    if (s_eq(f->path, path)) {
-      return f;
+fn found_in(entry: Published*, path: string) -> Found* {
+  var index: int64 = 0;
+  while (index < entry->files->len) {
+    var found: Found* = (Found*)vec_get(entry->files, index);
+    if (s_eq(found->path, path)) {
+      return found;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return 0;
 }
 
 fn add_path(paths: Vec*, path: string) {
-  var i: int64 = 0;
-  while (i < paths->len) {
-    if (s_eq(*(string*)vec_get(paths, i), path)) {
+  var index: int64 = 0;
+  while (index < paths->len) {
+    if (s_eq(*(string*)vec_get(paths, index), path)) {
       return;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   vec_push(paths, str_box(s_dup(path)));
 }
 
 fn free_paths(paths: Vec*) {
-  var i: int64 = 0;
-  while (i < paths->len) {
-    var p: string* = (string*)vec_get(paths, i);
-    s_free(*p);
-    free(p);
-    i = i + 1;
+  var index: int64 = 0;
+  while (index < paths->len) {
+    var box: string* = (string*)vec_get(paths, index);
+    s_free(*box);
+    free(box);
+    index = index + 1;
   }
 
   vec_free(paths);
 }
 
-// frees the files of p and adds their paths to paths
-fn drop_found(p: Published*, paths: Vec*) {
-  var i: int64 = 0;
-  while (i < p->files->len) {
-    var f: Found* = (Found*)vec_get(p->files, i);
-    add_path(paths, f->path);
-    s_free(f->path);
-    s_free(f->text);
-    free(f);
-    i = i + 1;
+// frees the files of entry and adds their paths to paths
+fn drop_found(entry: Published*, paths: Vec*) {
+  var index: int64 = 0;
+  while (index < entry->files->len) {
+    var found: Found* = (Found*)vec_get(entry->files, index);
+    add_path(paths, found->path);
+    s_free(found->path);
+    s_free(found->text);
+    free(found);
+    index = index + 1;
   }
 
-  vec_clear(p->files);
+  vec_clear(entry->files);
 }
 
 fn items_text(items: Vec*) -> string {
-  var b: Buf* = buf_new(256);
-  var w: JW = jw_new(b);
-  jw_arr(&w);
-  var i: int64 = 0;
-  while (i < items->len) {
-    jw_node(&w, (JNode*)vec_get(items, i));
-    i = i + 1;
+  var buf: Buf* = buf_new(256);
+  var writer: JW = jw_new(buf);
+  jw_arr(&writer);
+  var index: int64 = 0;
+  while (index < items->len) {
+    jw_node(&writer, (JNode*)vec_get(items, index));
+    index = index + 1;
   }
 
-  jw_end_arr(&w);
-  var t: string = s_dup(buf_view(b));
-  buf_free(b);
-  return t;
+  jw_end_arr(&writer);
+  var text: string = s_dup(buf_view(buf));
+  buf_free(buf);
+  return text;
 }
 
-fn add_found(a: Arena*, f: Found*, items: Vec*, seen: Vec*) {
-  var arr: JNode* = json_parse(a, f->text);
-  if (arr == 0) {
+fn add_found(arena: Arena*, found: Found*, items: Vec*, seen: Vec*) {
+  var array: JNode* = json_parse(arena, found->text);
+  if (array == 0) {
     return;
   }
 
-  var d: JNode* = arr->first;
-  while (d != 0) {
-    var b: Buf* = buf_new(256);
-    var w: JW = jw_new(b);
-    jw_node(&w, d);
-    var key: string = buf_view(b);
-    var dup: bool = false;
-    var i: int64 = 0;
-    while (i < seen->len) {
-      if (s_eq(*(string*)vec_get(seen, i), key)) {
-        dup = true;
+  var diagnostic: JNode* = array->first;
+  while (diagnostic != 0) {
+    var buf: Buf* = buf_new(256);
+    var writer: JW = jw_new(buf);
+    jw_node(&writer, diagnostic);
+    var key: string = buf_view(buf);
+    var duplicate: bool = false;
+    var index: int64 = 0;
+    while (index < seen->len) {
+      if (s_eq(*(string*)vec_get(seen, index), key)) {
+        duplicate = true;
       }
 
-      i = i + 1;
+      index = index + 1;
     }
 
-    if (!dup) {
+    if (!duplicate) {
       vec_push(seen, str_box(s_dup(key)));
-      vec_push(items, d);
+      vec_push(items, diagnostic);
     }
 
-    buf_free(b);
-    d = d->next;
+    buf_free(buf);
+    diagnostic = diagnostic->next;
   }
 }
 
 // publishes for path what every open file's last check found in it
 fn publish_merged(path: string, skip_same: bool) {
-  var a: Arena* = arena_init(65536);
+  var arena: Arena* = arena_init(65536);
   var items: Vec* = vec_new();
   var seen: Vec* = vec_new();
   var own: int64 = published_at(path);
   if (own >= 0) {
-    var f: Found* = found_in((Published*)vec_get(g_published, own), path);
-    if (f != 0) {
-      add_found(a, f, items, seen);
+    var found: Found* = found_in((Published*)vec_get(published, own), path);
+    if (found != 0) {
+      add_found(arena, found, items, seen);
     }
   }
 
-  var i: int64 = 0;
-  while (i < g_published->len) {
-    if (i != own) {
-      var f2: Found* = found_in((Published*)vec_get(g_published, i), path);
-      if (f2 != 0) {
-        add_found(a, f2, items, seen);
+  var index: int64 = 0;
+  while (index < published->len) {
+    if (index != own) {
+      var other_found: Found* = found_in((Published*)vec_get(published, index), path);
+      if (other_found != 0) {
+        add_found(arena, other_found, items, seen);
       }
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
-  send_diags(path, items, skip_same);
+  send_diagnostics(path, items, skip_same);
   free_paths(seen);
   vec_free(items);
-  arena_free(a);
+  arena_free(arena);
 }
 
-fn publish_groups(r: Run*, groups: Vec*) {
-  var at: int64 = published_at(r->path);
-  var p: Published* = 0;
+fn publish_groups(run: Run*, groups: Vec*) {
+  var at: int64 = published_at(run->path);
+  var entry: Published* = 0;
   if (at >= 0) {
-    p = (Published*)vec_get(g_published, at);
+    entry = (Published*)vec_get(published, at);
   } else {
-    p = new Published;
-    p->root = s_dup(r->path);
-    p->files = vec_new();
-    vec_push(g_published, p);
+    entry = new Published;
+    entry->root = s_dup(run->path);
+    entry->files = vec_new();
+    vec_push(published, entry);
   }
 
   var paths: Vec* = vec_new();
-  drop_found(p, paths);
-  var i: int64 = 0;
-  while (i < groups->len) {
-    var g: Group* = (Group*)vec_get(groups, i);
-    var f: Found* = new Found;
-    f->path = s_dup(g->path);
-    f->text = items_text(g->items);
-    vec_push(p->files, f);
-    add_path(paths, g->path);
-    i = i + 1;
+  drop_found(entry, paths);
+  var index: int64 = 0;
+  while (index < groups->len) {
+    var group: Group* = (Group*)vec_get(groups, index);
+    var found: Found* = new Found;
+    found->path = s_dup(group->path);
+    found->text = items_text(group->items);
+    vec_push(entry->files, found);
+    add_path(paths, group->path);
+    index = index + 1;
   }
 
-  i = 0;
-  while (i < paths->len) {
-    publish_merged(*(string*)vec_get(paths, i), r->full && r->settle);
-    i = i + 1;
+  index = 0;
+  while (index < paths->len) {
+    publish_merged(*(string*)vec_get(paths, index), run->full && run->settle);
+    index = index + 1;
   }
 
   free_paths(paths);
@@ -1039,26 +1061,26 @@ fn publish_groups(r: Run*, groups: Vec*) {
 export fn check_clear(path: string) {
   check_init();
   check_forget(path);
-  store_text(g_warnings, path, "[]");
+  store_text(warnings, path, "[]");
 
   var at: int64 = published_at(path);
   if (at < 0) {
     return;
   }
 
-  var p: Published* = (Published*)vec_get(g_published, at);
+  var entry: Published* = (Published*)vec_get(published, at);
   var paths: Vec* = vec_new();
-  drop_found(p, paths);
-  vec_free(p->files);
-  s_free(p->root);
-  free(p);
-  vec_remove(g_published, at);
+  drop_found(entry, paths);
+  vec_free(entry->files);
+  s_free(entry->root);
+  free(entry);
+  vec_remove(published, at);
 
-  var i: int64 = 0;
-  while (i < paths->len) {
-    var q: string = *(string*)vec_get(paths, i);
-    publish_merged(q, !s_eq(q, path));
-    i = i + 1;
+  var index: int64 = 0;
+  while (index < paths->len) {
+    var other_path: string = *(string*)vec_get(paths, index);
+    publish_merged(other_path, !s_eq(other_path, path));
+    index = index + 1;
   }
 
   free_paths(paths);
@@ -1066,7 +1088,7 @@ export fn check_clear(path: string) {
 
 export fn check_cleanup() {
   run_cancel();
-  if (slen(g_temp_dir) > 0) {
-    sys_rmdir_all(g_temp_dir);
+  if (slen(temp_dir) > 0) {
+    sys_rmdir_all(temp_dir);
   }
 }

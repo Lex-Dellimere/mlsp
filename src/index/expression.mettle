@@ -8,13 +8,13 @@ import "mlsp/index/tokens";
 import "mlsp/index/typetext";
 import "mlsp/index/scope";
 
-fn rs_eval_decl(decl: Decl*, result: RsResult*) {
+fn eval_decl(decl: Decl*, result: RsResult*) {
   var kind: int32 = decl->kind;
   rs_clear_result(result);
 
   if (kind == K_LOCAL || kind == K_PARAM || kind == K_VAR || kind == K_CONST ||
       kind == K_EXTERN_VAR || kind == K_FIELD) {
-    rs_eval_variable(decl, result);
+    eval_variable(decl, result);
   } else if (rs_is_function_decl(decl)) {
     rs_set_function(result, decl);
   } else if (rs_is_type_decl(decl)) {
@@ -31,7 +31,7 @@ fn rs_eval_decl(decl: Decl*, result: RsResult*) {
   result->decl = decl;
 }
 
-fn rs_eval_variable(decl: Decl*, result: RsResult*) {
+fn eval_variable(decl: Decl*, result: RsResult*) {
   if (slen(decl->type_text) > 0) {
     rs_set_value(result, decl->type_text, decl->file);
     return;
@@ -47,29 +47,29 @@ fn rs_eval_variable(decl: Decl*, result: RsResult*) {
   if (decl->init_t0 >= 0 && decl->init_t1 > decl->init_t0) {
     rs_eval_expression(decl->file, decl->init_t0, decl->init_t1, result);
   } else if (decl->kind == K_LOCAL) {
-    rs_eval_untyped(decl, result);
+    eval_untyped(decl, result);
   }
 
   rs_depth_used = rs_depth_used - RS_HOP_COST;
   rs_seen_from = saved;
 }
 
-fn rs_eval_untyped(decl: Decl*, result: RsResult*) {
-  var fi: FileIndex* = decl->file;
-  var token: int64 = rs_ident_at(fi, decl->name_start);
-  var before: int64 = rs_prev_token(fi, token);
-  if (rs_is_word(fi, before, "for")) {
-    rs_eval_for_variable(fi, token, result);
-  } else if (rs_punct_byte(fi, before) == 40) {
-    rs_eval_match_binding(fi, token, result);
+fn eval_untyped(decl: Decl*, result: RsResult*) {
+  var file: FileIndex* = decl->file;
+  var token: int64 = rs_ident_at(file, decl->name_start);
+  var before: int64 = rs_prev_token(file, token);
+  if (rs_is_word(file, before, "for")) {
+    eval_for_variable(file, token, result);
+  } else if (rs_punct_byte(file, before) == 40) {
+    eval_match_binding(file, token, result);
   }
 }
 
-fn rs_is_lone_number(fi: FileIndex*, first: int64, end: int64) -> bool {
-  return rs_token_kind(fi, first) == T_NUM && rs_next_token(fi, first) >= end;
+fn is_lone_number(file: FileIndex*, first: int64, end: int64) -> bool {
+  return rs_token_kind(file, first) == T_NUM && rs_next_token(file, first) >= end;
 }
 
-fn rs_element_type(result: RsResult*) {
+fn element_type(result: RsResult*) {
   if (result->kind != RS_VALUE) {
     return;
   }
@@ -83,79 +83,79 @@ fn rs_element_type(result: RsResult*) {
   }
 }
 
-fn rs_eval_for_variable(fi: FileIndex*, token: int64, result: RsResult*) {
-  var in_token: int64 = rs_next_token(fi, token);
-  var iterable: int64 = rs_next_token(fi, in_token);
+fn eval_for_variable(file: FileIndex*, token: int64, result: RsResult*) {
+  var in_token: int64 = rs_next_token(file, token);
+  var iterable: int64 = rs_next_token(file, in_token);
   var scan: int64 = iterable;
   var depth: int64 = 0;
   var range_dots: int64 = -1;
 
-  while (rs_is_word(fi, in_token, "in") && scan < fi->toks->n &&
-         !(rs_punct_byte(fi, scan) == 123 && depth <= 0)) {
-    depth = depth + rs_bracket_delta(rs_punct_byte(fi, scan));
-    if (depth == 0 && range_dots < 0 && rs_punct_pair(fi, scan, 46, 46)) {
+  while (rs_is_word(file, in_token, "in") && scan < file->toks->n &&
+         !(rs_punct_byte(file, scan) == 123 && depth <= 0)) {
+    depth = depth + rs_bracket_delta(rs_punct_byte(file, scan));
+    if (depth == 0 && range_dots < 0 && rs_punct_pair(file, scan, 46, 46)) {
       range_dots = scan;
     }
 
-    scan = rs_next_token(fi, scan);
+    scan = rs_next_token(file, scan);
   }
 
   if (range_dots >= 0) {
-    rs_eval_expression(fi, iterable, range_dots, result);
-    if (rs_is_lone_number(fi, iterable, range_dots)) {
-      rs_eval_expression(fi, rs_next_token(fi, range_dots), scan, result);
+    rs_eval_expression(file, iterable, range_dots, result);
+    if (is_lone_number(file, iterable, range_dots)) {
+      rs_eval_expression(file, rs_next_token(file, range_dots), scan, result);
     }
 
     if (result->kind != RS_VALUE) {
-      rs_set_value(result, "int32", fi);
+      rs_set_value(result, "int32", file);
     }
-  } else if (rs_is_word(fi, in_token, "in")) {
-    rs_eval_expression(fi, iterable, scan, result);
-    rs_element_type(result);
+  } else if (rs_is_word(file, in_token, "in")) {
+    rs_eval_expression(file, iterable, scan, result);
+    element_type(result);
   }
 }
 
-fn rs_case_variant(fi: FileIndex*, variant_token: int64) -> Decl* {
-  var before: int64 = rs_prev_token(fi, variant_token);
+fn case_variant(file: FileIndex*, variant_token: int64) -> Decl* {
+  var before: int64 = rs_prev_token(file, variant_token);
   var decl: Decl* = 0;
-  if (rs_is_member_dot(fi, before)) {
-    decl = rs_member_decl_at(fi, before, variant_token);
+  if (rs_is_member_dot(file, before)) {
+    decl = rs_member_decl_at(file, before, variant_token);
   } else {
-    decl = rs_lookup_name(fi, variant_token);
+    decl = rs_lookup_name(file, variant_token);
   }
 
   if (decl != 0 && decl->kind == K_VARIANT) {
     return decl;
   }
 
-  return rs_find_variant(rs_token_text(fi, variant_token));
+  return rs_find_variant(rs_token_text(file, variant_token));
 }
 
-fn rs_match_subject(fi: FileIndex*, case_token: int64, result: RsResult*) {
+fn match_subject(file: FileIndex*, case_token: int64, result: RsResult*) {
   var depth: int64 = 0;
-  var j: int64 = rs_prev_token(fi, case_token);
+  var brace: int64 = rs_prev_token(file, case_token);
 
-  while (j >= 0 && !(rs_punct_byte(fi, j) == 123 && depth == 0)) {
-    depth = depth - rs_bracket_delta(rs_punct_byte(fi, j));
-    j = rs_prev_token(fi, j);
+  while (brace >= 0 && !(rs_punct_byte(file, brace) == 123 && depth == 0)) {
+    depth = depth - rs_bracket_delta(rs_punct_byte(file, brace));
+    brace = rs_prev_token(file, brace);
   }
 
-  var close_paren: int64 = rs_prev_token(fi, j);
+  var close_paren: int64 = rs_prev_token(file, brace);
   var open_paren: int64 = -1;
-  if (j >= 0 && rs_punct_byte(fi, close_paren) == 41) {
-    open_paren = rs_matching_bracket(fi, close_paren, -1, -1);
+  if (brace >= 0 && rs_punct_byte(file, close_paren) == 41) {
+    open_paren = rs_matching_bracket(file, close_paren, -1, -1);
   }
 
   if (open_paren >= 0) {
-    rs_eval_expression(fi, rs_next_token(fi, open_paren), close_paren, result);
+    rs_eval_expression(file, rs_next_token(file, open_paren), close_paren, result);
   }
 }
 
-fn rs_eval_match_binding(fi: FileIndex*, token: int64, result: RsResult*) {
-  var variant_token: int64 = rs_prev_token(fi, rs_prev_token(fi, token));
+fn eval_match_binding(file: FileIndex*, token: int64, result: RsResult*) {
+  var variant_token: int64 = rs_prev_token(file, rs_prev_token(file, token));
   var variant: Decl* = 0;
-  if (rs_token_kind(fi, variant_token) == T_IDENT) {
-    variant = rs_case_variant(fi, variant_token);
+  if (rs_token_kind(file, variant_token) == T_IDENT) {
+    variant = case_variant(file, variant_token);
   }
 
   if (variant == 0 || slen(variant->type_text) == 0) {
@@ -164,15 +164,15 @@ fn rs_eval_match_binding(fi: FileIndex*, token: int64, result: RsResult*) {
 
   var bindings: RsBinding;
   var case_token: int64 = variant_token;
-  while (case_token >= 0 && !rs_is_word(fi, case_token, "case") &&
+  while (case_token >= 0 && !rs_is_word(file, case_token, "case") &&
          variant_token - case_token < 12) {
-    case_token = rs_prev_token(fi, case_token);
+    case_token = rs_prev_token(file, case_token);
   }
 
   if (variant->parent != 0 && variant->parent->generics->len > 0 &&
-      rs_is_word(fi, case_token, "case")) {
+      rs_is_word(file, case_token, "case")) {
     var subject: RsResult;
-    rs_match_subject(fi, case_token, &subject);
+    match_subject(file, case_token, &subject);
     if (subject.kind == RS_VALUE) {
       rs_bind_generics(&bindings, variant->parent,
           rs_generic_args(rs_strip_pointers(subject.text)));
@@ -183,24 +183,29 @@ fn rs_eval_match_binding(fi: FileIndex*, token: int64, result: RsResult*) {
       variant->file);
 }
 
-fn rs_argument_end(fi: FileIndex*, first: int64, close_paren: int64) -> int64 {
+fn argument_end(file: FileIndex*, first: int64, close_paren: int64) -> int64 {
   var depth: int64 = 0;
-  var j: int64 = first;
-  while (j < close_paren) {
-    var byte: int32 = rs_punct_byte(fi, j);
+  var token: int64 = first;
+  while (token < close_paren) {
+    var byte: int32 = rs_punct_byte(file, token);
     if (byte == 44 && depth == 0) {
-      return j;
+      return token;
     }
 
     depth = depth + rs_bracket_delta(byte);
-    j = rs_next_token(fi, j);
+    token = rs_next_token(file, token);
   }
 
   return close_paren;
 }
 
-fn rs_infer_generics(fi: FileIndex*, callee: RsResult*, open_paren: int64,
-                     close_paren: int64, bindings: RsBinding*) {
+fn infer_generics(
+  file: FileIndex*,
+  callee: RsResult*,
+  open_paren: int64,
+  close_paren: int64,
+  bindings: RsBinding*
+) {
   var decl: Decl* = callee->decl;
   var param_index: int64 = 0;
 
@@ -211,29 +216,34 @@ fn rs_infer_generics(fi: FileIndex*, callee: RsResult*, open_paren: int64,
     param_index = 1;
   }
 
-  var arg_start: int64 = rs_next_token(fi, open_paren);
+  var arg_start: int64 = rs_next_token(file, open_paren);
   while (arg_start < close_paren && param_index < decl->params->len &&
          param_index < 9) {
-    var arg_end: int64 = rs_argument_end(fi, arg_start, close_paren);
+    var arg_end: int64 = argument_end(file, arg_start, close_paren);
     var param: Decl* = (Decl*)vec_get(decl->params, param_index);
     var arg_value: RsResult;
 
     if (rs_mentions_generic(decl, param->type_text) &&
-        rs_punct_byte(fi, arg_start) != 123) {
-      rs_eval_expression(fi, arg_start, arg_end, &arg_value);
+        rs_punct_byte(file, arg_start) != 123) {
+      rs_eval_expression(file, arg_start, arg_end, &arg_value);
     }
 
     if (arg_value.kind == RS_VALUE) {
       rs_unify_types(decl, bindings, param->type_text, arg_value.text, 0);
     }
 
-    arg_start = rs_next_token(fi, arg_end);
+    arg_start = rs_next_token(file, arg_end);
     param_index = param_index + 1;
   }
 }
 
-fn rs_bind_call_generics(fi: FileIndex*, callee: RsResult*, open_paren: int64,
-                         close_paren: int64, bindings: RsBinding*) {
+fn bind_call_generics(
+  file: FileIndex*,
+  callee: RsResult*,
+  open_paren: int64,
+  close_paren: int64,
+  bindings: RsBinding*
+) {
   var decl: Decl* = callee->decl;
   if (decl->kind == K_METHOD) {
     rs_bind_generics(bindings, decl->parent,
@@ -247,12 +257,17 @@ fn rs_bind_call_generics(fi: FileIndex*, callee: RsResult*, open_paren: int64,
   if (slen(callee->explicit_generics) > 0) {
     rs_bind_generics(bindings, decl, callee->explicit_generics);
   } else if (decl->generics->len > 0) {
-    rs_infer_generics(fi, callee, open_paren, close_paren, bindings);
+    infer_generics(file, callee, open_paren, close_paren, bindings);
   }
 }
 
-fn rs_eval_call(fi: FileIndex*, callee: RsResult*, open_paren: int64,
-                close_paren: int64, next: RsResult*) {
+fn eval_call(
+  file: FileIndex*,
+  callee: RsResult*,
+  open_paren: int64,
+  close_paren: int64,
+  next: RsResult*
+) {
   var decl: Decl* = callee->decl;
   var bindings: RsBinding;
   rs_clear_result(next);
@@ -265,7 +280,7 @@ fn rs_eval_call(fi: FileIndex*, callee: RsResult*, open_paren: int64,
   } else if (callee->kind == RS_FUNCTION && decl->kind == K_VARIANT) {
     rs_set_value(next, decl->parent->name, decl->file);
   } else if (callee->kind == RS_FUNCTION && slen(decl->type_text) > 0) {
-    rs_bind_call_generics(fi, callee, open_paren, close_paren, &bindings);
+    bind_call_generics(file, callee, open_paren, close_paren, &bindings);
     rs_set_value(next, rs_substitute(&bindings, decl->type_text), decl->file);
   }
 
@@ -274,8 +289,7 @@ fn rs_eval_call(fi: FileIndex*, callee: RsResult*, open_paren: int64,
   }
 }
 
-fn rs_eval_member(receiver: RsResult*, name: string, arrow: bool,
-                  member: RsResult*) {
+fn eval_member(receiver: RsResult*, name: string, arrow: bool, member: RsResult*) {
   var decl: Decl* = 0;
   var resolved: RsResult;
   rs_clear_result(member);
@@ -294,27 +308,26 @@ fn rs_eval_member(receiver: RsResult*, name: string, arrow: bool,
   }
 
   if (decl != 0) {
-    rs_eval_decl(decl, member);
+    eval_decl(decl, member);
   }
 }
 
-export fn rs_member_decl_at(fi: FileIndex*, dot: int64,
-                            token: int64) -> Decl* {
-  var start: int64 = rs_chain_start(fi, dot);
+export fn rs_member_decl_at(file: FileIndex*, dot: int64, token: int64) -> Decl* {
+  var start: int64 = rs_chain_start(file, dot);
   if (start < 0 || rs_depth_used > RS_DEPTH_LIMIT) {
     return 0;
   }
 
   var receiver: RsResult;
   var member: RsResult;
-  rs_eval_chain(fi, start, dot, &receiver);
-  rs_eval_member(&receiver, rs_token_text(fi, token),
-      rs_punct_pair(fi, dot, 45, 62), &member);
+  rs_eval_chain(file, start, dot, &receiver);
+  eval_member(&receiver, rs_token_text(file, token),
+      rs_punct_pair(file, dot, 45, 62), &member);
   return member.decl;
 }
 
-fn rs_eval_number(fi: FileIndex*, token: int64, result: RsResult*) {
-  var word: string = rs_token_text(fi, token);
+fn eval_number(file: FileIndex*, token: int64, result: RsResult*) {
+  var word: string = rs_token_text(file, token);
   var type_name: string = "int32";
   var is_hexadecimal: bool = s_starts(word, "0x") || s_starts(word, "0X");
   if (!is_hexadecimal &&
@@ -325,41 +338,40 @@ fn rs_eval_number(fi: FileIndex*, token: int64, result: RsResult*) {
     type_name = "int64";
   }
 
-  rs_set_value(result, type_name, fi);
+  rs_set_value(result, type_name, file);
 }
 
-fn rs_eval_new(fi: FileIndex*, first_token: int64, end_token: int64,
-               result: RsResult*) -> int64 {
-  var type_start: int64 = rs_next_token(fi, first_token);
-  var after_type: int64 = rs_next_token(fi, type_start);
+fn eval_new(file: FileIndex*, first_token: int64, end_token: int64, result: RsResult*) -> int64 {
+  var type_start: int64 = rs_next_token(file, first_token);
+  var after_type: int64 = rs_next_token(file, type_start);
   var last_type_token: int64 = type_start;
-  if (rs_token_kind(fi, type_start) != T_IDENT || type_start >= end_token) {
+  if (rs_token_kind(file, type_start) != T_IDENT || type_start >= end_token) {
     return end_token;
   }
 
-  if (rs_punct_byte(fi, after_type) == 60 &&
-      rs_matching_angle(fi, after_type, 1, end_token) >= 0) {
-    last_type_token = rs_matching_angle(fi, after_type, 1, end_token);
-    after_type = rs_next_token(fi, last_type_token);
+  if (rs_punct_byte(file, after_type) == 60 &&
+      rs_matching_angle(file, after_type, 1, end_token) >= 0) {
+    last_type_token = rs_matching_angle(file, after_type, 1, end_token);
+    after_type = rs_next_token(file, last_type_token);
   }
 
-  var type_text: string = s_sub(fi->text, rs_token_start(fi, type_start),
-      rs_token_end(fi, last_type_token));
-  if (rs_punct_byte(fi, after_type) == 91) {
-    rs_set_value(result, rs_arena_concat(type_text, "[]"), fi);
-    return rs_next_token(fi,
-        rs_matching_bracket(fi, after_type, 1, end_token));
+  var type_text: string = s_sub(file->text, rs_token_start(file, type_start),
+      rs_token_end(file, last_type_token));
+  if (rs_punct_byte(file, after_type) == 91) {
+    rs_set_value(result, rs_arena_concat(type_text, "[]"), file);
+    return rs_next_token(file,
+        rs_matching_bracket(file, after_type, 1, end_token));
   }
 
-  rs_set_value(result, rs_arena_concat(type_text, "*"), fi);
+  rs_set_value(result, rs_arena_concat(type_text, "*"), file);
   return after_type;
 }
 
-fn rs_starts_operand(fi: FileIndex*, token: int64) -> bool {
-  var kind: int32 = rs_token_kind(fi, token);
-  var byte: int32 = rs_punct_byte(fi, token);
+fn starts_operand(file: FileIndex*, token: int64) -> bool {
+  var kind: int32 = rs_token_kind(file, token);
+  var byte: int32 = rs_punct_byte(file, token);
   if (kind == T_IDENT) {
-    return !rs_is_control_word(rs_token_text(fi, token));
+    return !rs_is_control_word(rs_token_text(file, token));
   }
 
   return kind == T_NUM || kind == T_CHAR || kind == T_STR ||
@@ -367,154 +379,155 @@ fn rs_starts_operand(fi: FileIndex*, token: int64) -> bool {
       byte == 33 || byte == 126 || byte == 42;
 }
 
-fn rs_is_cast(fi: FileIndex*, open_paren: int64, close_paren: int64) -> bool {
-  var first: int64 = rs_next_token(fi, open_paren);
+fn is_cast(file: FileIndex*, open_paren: int64, close_paren: int64) -> bool {
+  var first: int64 = rs_next_token(file, open_paren);
   var head_token: int64 = -1;
-  var i: int64 = first;
+  var token: int64 = first;
 
   if (first >= close_paren ||
-      !rs_starts_operand(fi, rs_next_token(fi, close_paren))) {
+      !starts_operand(file, rs_next_token(file, close_paren))) {
     return false;
   }
 
-  while (i < close_paren) {
-    var byte: int32 = rs_punct_byte(fi, i);
-    if (!rs_is_type_token(fi, i) && byte != 60 && byte != 62) {
+  while (token < close_paren) {
+    var byte: int32 = rs_punct_byte(file, token);
+    if (!rs_is_type_token(file, token) && byte != 60 && byte != 62) {
       return false;
     }
 
-    if (head_token < 0 && rs_token_kind(fi, i) == T_IDENT &&
-        !rs_is_one_of(rs_token_text(fi, i), "volatile const")) {
-      head_token = i;
+    if (head_token < 0 && rs_token_kind(file, token) == T_IDENT &&
+        !rs_is_one_of(rs_token_text(file, token), "volatile const")) {
+      head_token = token;
     }
 
-    i = rs_next_token(fi, i);
+    token = rs_next_token(file, token);
   }
 
   if (head_token < 0) {
     return false;
   }
 
-  if (rs_is_builtin_type(rs_token_text(fi, head_token)) ||
-      rs_punct_byte(fi, rs_prev_token(fi, close_paren)) == 42) {
+  if (rs_is_builtin_type(rs_token_text(file, head_token)) ||
+      rs_punct_byte(file, rs_prev_token(file, close_paren)) == 42) {
     return true;
   }
 
-  var decl: Decl* = rs_lookup_name(fi, head_token);
+  var decl: Decl* = rs_lookup_name(file, head_token);
   return decl != 0 && rs_is_type_decl(decl);
 }
 
-fn rs_eval_paren(fi: FileIndex*, first_token: int64, end_token: int64,
-                 result: RsResult*) -> int64 {
-  var close_paren: int64 = rs_matching_bracket(fi, first_token, 1, end_token);
-  var first: int64 = rs_next_token(fi, first_token);
+fn eval_paren(file: FileIndex*, first_token: int64, end_token: int64, result: RsResult*) -> int64 {
+  var close_paren: int64 = rs_matching_bracket(file, first_token, 1, end_token);
+  var first: int64 = rs_next_token(file, first_token);
   if (close_paren >= end_token) {
     return end_token;
   }
 
-  if (rs_is_cast(fi, first_token, close_paren)) {
-    var last: int64 = rs_prev_token(fi, close_paren);
+  if (is_cast(file, first_token, close_paren)) {
+    var last: int64 = rs_prev_token(file, close_paren);
     rs_set_value(result,
-        s_sub(fi->text, rs_token_start(fi, first), rs_token_end(fi, last)),
-        fi);
+        s_sub(file->text, rs_token_start(file, first), rs_token_end(file, last)),
+        file);
     return end_token;
   }
 
-  rs_eval_expression(fi, first, close_paren, result);
-  return rs_next_token(fi, close_paren);
+  rs_eval_expression(file, first, close_paren, result);
+  return rs_next_token(file, close_paren);
 }
 
-fn rs_eval_name(fi: FileIndex*, first_token: int64, end_token: int64,
-                result: RsResult*) -> int64 {
-  var word: string = rs_token_text(fi, first_token);
+fn eval_name(file: FileIndex*, first_token: int64, end_token: int64, result: RsResult*) -> int64 {
+  var word: string = rs_token_text(file, first_token);
   var decl: Decl* = 0;
   if (s_eq(word, "new")) {
-    return rs_eval_new(fi, first_token, end_token, result);
+    return eval_new(file, first_token, end_token, result);
   }
 
   if (s_eq(word, "this")) {
-    decl = rs_this_struct(fi);
+    decl = rs_this_struct(file);
     if (decl != 0) {
       rs_set_value(result, decl->name, decl->file);
     }
   } else if (s_eq(word, "true") || s_eq(word, "false")) {
-    rs_set_value(result, "bool", fi);
-  } else if (rs_lookup_name(fi, first_token) != 0) {
-    rs_eval_decl(rs_lookup_name(fi, first_token), result);
-  } else if (rs_alias_module(fi, word) != 0) {
+    rs_set_value(result, "bool", file);
+  } else if (rs_lookup_name(file, first_token) != 0) {
+    eval_decl(rs_lookup_name(file, first_token), result);
+  } else if (rs_alias_module(file, word) != 0) {
     result->kind = RS_MODULE;
-    result->scope_file = rs_alias_module(fi, word);
+    result->scope_file = rs_alias_module(file, word);
   }
 
-  return rs_next_token(fi, first_token);
+  return rs_next_token(file, first_token);
 }
 
-fn rs_eval_primary(fi: FileIndex*, first_token: int64, end_token: int64,
-                   result: RsResult*) -> int64 {
-  var kind: int32 = rs_token_kind(fi, first_token);
+fn eval_primary(
+  file: FileIndex*,
+  first_token: int64,
+  end_token: int64,
+  result: RsResult*
+) -> int64 {
+  var kind: int32 = rs_token_kind(file, first_token);
   if (kind == T_IDENT) {
-    return rs_eval_name(fi, first_token, end_token, result);
+    return eval_name(file, first_token, end_token, result);
   }
 
-  if (rs_punct_byte(fi, first_token) == 40) {
-    return rs_eval_paren(fi, first_token, end_token, result);
+  if (rs_punct_byte(file, first_token) == 40) {
+    return eval_paren(file, first_token, end_token, result);
   }
 
   if (kind == T_NUM) {
-    rs_eval_number(fi, first_token, result);
+    eval_number(file, first_token, result);
   } else if (kind == T_CHAR) {
-    rs_set_value(result, "char", fi);
+    rs_set_value(result, "char", file);
   } else if (kind == T_STR || kind == T_STR_BEGIN) {
-    rs_set_value(result, "string", fi);
+    rs_set_value(result, "string", file);
     if (kind == T_STR_BEGIN) {
-      return rs_next_token(fi,
-          rs_matching_string_piece(fi, first_token, 1, end_token));
+      return rs_next_token(file,
+          rs_matching_string_piece(file, first_token, 1, end_token));
     }
-  } else if (rs_is_literal_brace(fi, first_token)) {
-    rs_literal_type(fi, first_token, result);
-    return rs_next_token(fi,
-        rs_matching_bracket(fi, first_token, 1, end_token));
+  } else if (rs_is_literal_brace(file, first_token)) {
+    literal_type(file, first_token, result);
+    return rs_next_token(file,
+        rs_matching_bracket(file, first_token, 1, end_token));
   } else {
     return end_token;
   }
 
-  return rs_next_token(fi, first_token);
+  return rs_next_token(file, first_token);
 }
 
-export fn rs_eval_chain(fi: FileIndex*, first_token: int64, end_token: int64,
-                        result: RsResult*) {
+export fn rs_eval_chain(file: FileIndex*, first_token: int64, end_token: int64, result: RsResult*) {
   rs_clear_result(result);
-  var position: int64 = rs_eval_primary(fi, first_token, end_token, result);
+  var position: int64 = eval_primary(file, first_token, end_token, result);
 
   while (position < end_token && result->kind != RS_NONE) {
     var next: RsResult;
-    var byte: int32 = rs_punct_byte(fi, position);
+    var byte: int32 = rs_punct_byte(file, position);
     var element_end: int64 = position;
     if (byte == 40 || byte == 91) {
-      element_end = rs_matching_bracket(fi, position, 1, end_token);
+      element_end = rs_matching_bracket(file, position, 1, end_token);
     }
 
     if (byte == 40 && element_end < end_token) {
-      rs_eval_call(fi, result, position, element_end, &next);
+      eval_call(file, result, position, element_end, &next);
     } else if (byte == 91 && element_end < end_token) {
       next = *result;
-      rs_element_type(&next);
+      element_type(&next);
     } else if (byte == 60 && result->kind == RS_FUNCTION &&
-               rs_matching_angle(fi, position, 1, end_token) >= 0) {
-      element_end = rs_matching_angle(fi, position, 1, end_token);
-      result->explicit_generics = s_sub(fi->text, rs_token_end(fi, position),
-          rs_token_start(fi, element_end));
+               rs_matching_angle(file, position, 1, end_token) >= 0) {
+      element_end = rs_matching_angle(file, position, 1, end_token);
+      result->explicit_generics = s_sub(file->text, rs_token_end(file, position),
+          rs_token_start(file, element_end));
       next = *result;
-    } else if (rs_is_member_dot(fi, position) &&
-               rs_token_kind(fi, rs_next_token(fi, position)) == T_IDENT) {
-      element_end = rs_next_token(fi, position);
-      rs_eval_member(result, rs_token_text(fi, element_end), byte != 46,
+    } else if (rs_is_member_dot(file, position) &&
+               rs_token_kind(file, rs_next_token(file, position)) == T_IDENT) {
+      element_end = rs_next_token(file, position);
+      eval_member(result, rs_token_text(file, element_end), byte != 46,
           &next);
     } else {
       break;
     }
 
-    position = rs_next_token(fi, element_end);
+    position = rs_next_token(file, element_end);
     *result = next;
   }
 
@@ -523,164 +536,166 @@ export fn rs_eval_chain(fi: FileIndex*, first_token: int64, end_token: int64,
   }
 }
 
-fn rs_ends_operand(fi: FileIndex*, token: int64) -> bool {
-  var kind: int32 = rs_token_kind(fi, token);
-  var byte: int32 = rs_punct_byte(fi, token);
+fn ends_operand(file: FileIndex*, token: int64) -> bool {
+  var kind: int32 = rs_token_kind(file, token);
+  var byte: int32 = rs_punct_byte(file, token);
   if (kind == T_IDENT) {
-    return !rs_is_control_word(rs_token_text(fi, token));
+    return !rs_is_control_word(rs_token_text(file, token));
   }
 
   return kind == T_NUM || kind == T_CHAR || kind == T_STR ||
       kind == T_STR_END || byte == 41 || byte == 93;
 }
 
-fn rs_is_comparison(fi: FileIndex*, token: int64) -> bool {
-  return rs_punct_pair(fi, token, 61, 61) ||
-      rs_punct_pair(fi, token, 33, 61) || rs_punct_pair(fi, token, 60, 61) ||
-      rs_punct_pair(fi, token, 62, 61) || rs_punct_pair(fi, token, 38, 38) ||
-      rs_punct_pair(fi, token, 124, 124);
+fn is_comparison(file: FileIndex*, token: int64) -> bool {
+  return rs_punct_pair(file, token, 61, 61) ||
+      rs_punct_pair(file, token, 33, 61) || rs_punct_pair(file, token, 60, 61) ||
+      rs_punct_pair(file, token, 62, 61) || rs_punct_pair(file, token, 38, 38) ||
+      rs_punct_pair(file, token, 124, 124);
 }
 
-fn rs_is_shift(fi: FileIndex*, token: int64) -> bool {
-  var byte: int32 = rs_punct_byte(fi, token);
-  var start: int64 = rs_token_start(fi, token);
-  return (rs_punct_byte(fi, token + 1) == byte &&
-      rs_token_start(fi, token + 1) == start + 1) ||
-      (rs_punct_byte(fi, token - 1) == byte &&
-          rs_token_end(fi, token - 1) == start);
+fn is_shift(file: FileIndex*, token: int64) -> bool {
+  var byte: int32 = rs_punct_byte(file, token);
+  var start: int64 = rs_token_start(file, token);
+  return (rs_punct_byte(file, token + 1) == byte &&
+      rs_token_start(file, token + 1) == start + 1) ||
+      (rs_punct_byte(file, token - 1) == byte &&
+          rs_token_end(file, token - 1) == start);
 }
 
-fn rs_is_arithmetic(fi: FileIndex*, token: int64) -> bool {
-  var byte: int32 = rs_punct_byte(fi, token);
+fn is_arithmetic(file: FileIndex*, token: int64) -> bool {
+  var byte: int32 = rs_punct_byte(file, token);
   if (byte == 60 || byte == 62) {
-    return rs_is_shift(fi, token);
+    return is_shift(file, token);
   }
 
   return byte != 0 && s_find_byte("+-*/%&|^", byte) >= 0 &&
-      rs_ends_operand(fi, rs_prev_token(fi, token));
+      ends_operand(file, rs_prev_token(file, token));
 }
 
-fn rs_find_operator(fi: FileIndex*, first_token: int64,
-                    end_token: int64) -> int64 {
+fn find_operator(file: FileIndex*, first_token: int64, end_token: int64) -> int64 {
   var depth: int64 = 0;
   var arithmetic: int64 = -1;
-  var i: int64 = first_token;
+  var token: int64 = first_token;
 
-  while (i < end_token) {
-    var byte: int32 = rs_punct_byte(fi, i);
+  while (token < end_token) {
+    var byte: int32 = rs_punct_byte(file, token);
     var generic_close: int64 = -1;
     depth = depth + rs_bracket_delta(byte);
     if (depth < 0) {
       depth = 0;
     }
 
-    if (byte == 60 && rs_token_kind(fi, rs_prev_token(fi, i)) == T_IDENT) {
-      generic_close = rs_generic_call_close(fi, i, end_token);
+    if (byte == 60 && rs_token_kind(file, rs_prev_token(file, token)) == T_IDENT) {
+      generic_close = rs_generic_call_close(file, token, end_token);
     }
 
-    var at_top: bool = depth == 0 && i > first_token &&
+    var at_top: bool = depth == 0 && token > first_token &&
         rs_bracket_delta(byte) == 0;
     if (at_top && generic_close >= 0) {
-      i = generic_close;
+      token = generic_close;
     } else if (at_top &&
-               (rs_is_comparison(fi, i) ||
-                   ((byte == 60 || byte == 62) && !rs_is_shift(fi, i)))) {
+               (is_comparison(file, token) ||
+                   ((byte == 60 || byte == 62) && !is_shift(file, token)))) {
       return -2;
-    } else if (at_top && arithmetic < 0 && rs_is_arithmetic(fi, i)) {
-      arithmetic = i;
+    } else if (at_top && arithmetic < 0 && is_arithmetic(file, token)) {
+      arithmetic = token;
     }
 
-    i = rs_next_token(fi, i);
+    token = rs_next_token(file, token);
   }
 
   return arithmetic;
 }
 
-export fn rs_eval_expression(fi: FileIndex*, first_token: int64,
-                             end_token: int64, result: RsResult*) {
+export fn rs_eval_expression(
+  file: FileIndex*,
+  first_token: int64,
+  end_token: int64,
+  result: RsResult*
+) {
   rs_clear_result(result);
   var first: int64 = first_token;
   var end: int64 = end_token;
 
-  while (first < end && first >= 0 && tok_is_comment(&fi->toks->t[first])) {
+  while (first < end && first >= 0 && tok_is_comment(&file->toks->t[first])) {
     first = first + 1;
   }
 
-  while (end > first && end <= fi->toks->n &&
-         tok_is_comment(&fi->toks->t[end - 1])) {
+  while (end > first && end <= file->toks->n &&
+         tok_is_comment(&file->toks->t[end - 1])) {
     end = end - 1;
   }
 
-  if (first < 0 || first >= end || end > fi->toks->n ||
+  if (first < 0 || first >= end || end > file->toks->n ||
       rs_depth_used > RS_DEPTH_LIMIT) {
     return;
   }
 
   rs_depth_used = rs_depth_used + 1;
-  var operator: int64 = rs_find_operator(fi, first, end);
-  var byte: int32 = rs_punct_byte(fi, first);
+  var operator: int64 = find_operator(file, first, end);
+  var byte: int32 = rs_punct_byte(file, first);
 
   if (operator == -2) {
-    rs_set_value(result, "bool", fi);
+    rs_set_value(result, "bool", file);
   } else if (operator >= 0) {
-    rs_eval_expression(fi, first, operator, result);
-    if (rs_is_lone_number(fi, first, operator)) {
+    rs_eval_expression(file, first, operator, result);
+    if (is_lone_number(file, first, operator)) {
       var right: RsResult;
-      rs_eval_expression(fi, rs_next_token(fi, operator), end, &right);
+      rs_eval_expression(file, rs_next_token(file, operator), end, &right);
       if (right.kind == RS_VALUE) {
         *result = right;
       }
     }
   } else if (byte == 38 || byte == 42 || byte == 45 || byte == 43 ||
              byte == 126 || byte == 33) {
-    rs_eval_expression(fi, rs_next_token(fi, first), end, result);
+    rs_eval_expression(file, rs_next_token(file, first), end, result);
     if (byte == 33) {
-      rs_set_value(result, "bool", fi);
+      rs_set_value(result, "bool", file);
     } else if (result->kind == RS_VALUE && byte == 38) {
       result->text = rs_arena_concat(result->text, "*");
     } else if (byte == 42) {
-      rs_element_type(result);
+      element_type(result);
     }
   } else {
-    rs_eval_chain(fi, first, end, result);
+    rs_eval_chain(file, first, end, result);
   }
 
   rs_depth_used = rs_depth_used - 1;
 }
 
-fn rs_assignment_type(fi: FileIndex*, start: int64, equals: int64,
-                      result: RsResult*) {
-  var owner: Decl* = rs_initializer_owner(fi, start);
+fn assignment_type(file: FileIndex*, start: int64, equals: int64, result: RsResult*) {
+  var owner: Decl* = rs_initializer_owner(file, start);
   var chain_first: int64 = -1;
   if (owner != 0 && slen(owner->type_text) > 0) {
     rs_set_value(result, owner->type_text, owner->file);
   } else if (owner == 0) {
-    chain_first = rs_chain_start(fi, equals);
+    chain_first = rs_chain_start(file, equals);
   }
 
   if (chain_first >= 0) {
-    rs_eval_chain(fi, chain_first, equals, result);
+    rs_eval_chain(file, chain_first, equals, result);
   }
 
   if (chain_first >= 0 &&
-      rs_punct_byte(fi, rs_prev_token(fi, chain_first)) == 42) {
-    rs_element_type(result);
+      rs_punct_byte(file, rs_prev_token(file, chain_first)) == 42) {
+    element_type(result);
   }
 }
 
-fn rs_argument_type(fi: FileIndex*, before: int64, result: RsResult*) {
+fn argument_type(file: FileIndex*, before: int64, result: RsResult*) {
   var arg_index: int64 = 0;
-  var opener: int64 = rs_enclosing_opener(fi, before, &arg_index);
+  var opener: int64 = rs_enclosing_opener(file, before, &arg_index);
   var saved: int64 = rs_seen_from;
   var callee: RsResult;
   var bindings: RsBinding;
   var decl: Decl* = 0;
 
-  if (opener >= 0 && rs_punct_byte(fi, opener) == 91) {
-    rs_literal_type(fi, opener, result);
-    rs_element_type(result);
-  } else if (opener >= 0 && rs_punct_byte(fi, opener) == 40) {
-    decl = rs_find_callee(fi, opener, &arg_index, &callee);
+  if (opener >= 0 && rs_punct_byte(file, opener) == 91) {
+    literal_type(file, opener, result);
+    element_type(result);
+  } else if (opener >= 0 && rs_punct_byte(file, opener) == 40) {
+    decl = rs_find_callee(file, opener, &arg_index, &callee);
   }
 
   if (decl != 0 && decl->kind == K_VARIANT && arg_index == 0 &&
@@ -689,8 +704,8 @@ fn rs_argument_type(fi: FileIndex*, before: int64, result: RsResult*) {
   } else if (decl != 0 && decl->kind != K_VARIANT &&
              arg_index < decl->params->len) {
     var param: Decl* = (Decl*)vec_get(decl->params, arg_index);
-    rs_bind_call_generics(fi, &callee, opener,
-        rs_matching_bracket(fi, opener, 1, fi->toks->n), &bindings);
+    bind_call_generics(file, &callee, opener,
+        rs_matching_bracket(file, opener, 1, file->toks->n), &bindings);
     rs_set_value(result, rs_substitute(&bindings, param->type_text),
         decl->file);
   }
@@ -698,31 +713,31 @@ fn rs_argument_type(fi: FileIndex*, before: int64, result: RsResult*) {
   rs_seen_from = saved;
 }
 
-export fn rs_eval_label(fi: FileIndex*, token: int64, member: RsResult*) {
+export fn rs_eval_label(file: FileIndex*, token: int64, member: RsResult*) {
   var commas: int64 = 0;
   var brace: int64 = -1;
   var outer: RsResult;
   var resolved: RsResult;
   rs_clear_result(member);
 
-  if (rs_is_literal_label(fi, token)) {
-    brace = rs_enclosing_opener(fi, rs_prev_token(fi, token), &commas);
+  if (rs_is_literal_label(file, token)) {
+    brace = rs_enclosing_opener(file, rs_prev_token(file, token), &commas);
   }
 
-  if (brace >= 0 && rs_is_literal_brace(fi, brace)) {
-    rs_literal_type(fi, brace, &outer);
+  if (brace >= 0 && rs_is_literal_brace(file, brace)) {
+    literal_type(file, brace, &outer);
   }
 
   if (outer.kind == RS_VALUE) {
     rs_resolve_type(outer.scope_file, outer.text, &resolved);
-    rs_member_of_value(&resolved, rs_token_text(fi, token), false, member);
+    rs_member_of_value(&resolved, rs_token_text(file, token), false, member);
   }
 }
 
-fn rs_literal_type(fi: FileIndex*, start: int64, result: RsResult*) {
-  var before: int64 = rs_prev_token(fi, start);
-  var byte: int32 = rs_punct_byte(fi, before);
-  var fn_decl: Decl* = rs_function_at(fi, rs_token_start(fi, start));
+fn literal_type(file: FileIndex*, start: int64, result: RsResult*) {
+  var before: int64 = rs_prev_token(file, start);
+  var byte: int32 = rs_punct_byte(file, before);
+  var fn_decl: Decl* = rs_function_at(file, rs_token_start(file, start));
   rs_clear_result(result);
 
   if (rs_depth_used > RS_DEPTH_LIMIT) {
@@ -732,14 +747,14 @@ fn rs_literal_type(fi: FileIndex*, start: int64, result: RsResult*) {
   rs_depth_used = rs_depth_used + 1;
 
   if (byte == 61) {
-    rs_assignment_type(fi, start, before, result);
-  } else if (rs_is_word(fi, before, "return") && fn_decl != 0 &&
+    assignment_type(file, start, before, result);
+  } else if (rs_is_word(file, before, "return") && fn_decl != 0 &&
              slen(fn_decl->type_text) > 0) {
     rs_set_value(result, fn_decl->type_text, fn_decl->file);
   } else if (byte == 58) {
-    rs_eval_label(fi, rs_prev_token(fi, before), result);
+    rs_eval_label(file, rs_prev_token(file, before), result);
   } else if (byte == 40 || byte == 44 || byte == 91) {
-    rs_argument_type(fi, before, result);
+    argument_type(file, before, result);
   }
 
   if (result->kind != RS_VALUE) {
@@ -749,7 +764,7 @@ fn rs_literal_type(fi: FileIndex*, start: int64, result: RsResult*) {
   rs_depth_used = rs_depth_used - 1;
 }
 
-fn rs_callable_decl(decl: Decl*) -> Decl* {
+fn callable_decl(decl: Decl*) -> Decl* {
   if (decl != 0 && (rs_is_function_decl(decl) || decl->kind == K_VARIANT)) {
     return decl;
   }
@@ -757,47 +772,51 @@ fn rs_callable_decl(decl: Decl*) -> Decl* {
   return 0;
 }
 
-export fn rs_find_callee(fi: FileIndex*, open_paren: int64, arg_index: int64*,
-                         callee: RsResult*) -> Decl* {
-  var callee_token: int64 = rs_callee_token(fi, open_paren);
-  var before: int64 = rs_prev_token(fi, callee_token);
-  var generic_close: int64 = rs_prev_token(fi, open_paren);
+export fn rs_find_callee(
+  file: FileIndex*,
+  open_paren: int64,
+  arg_index: int64*,
+  callee: RsResult*
+) -> Decl* {
+  var callee_token: int64 = rs_callee_token(file, open_paren);
+  var before: int64 = rs_prev_token(file, callee_token);
+  var generic_close: int64 = rs_prev_token(file, open_paren);
   var start: int64 = -1;
   var receiver: RsResult;
   var decl: Decl* = 0;
   rs_clear_result(callee);
 
-  if (rs_token_kind(fi, callee_token) != T_IDENT ||
-      rs_is_word(fi, before, "fn") || rs_is_word(fi, before, "method") ||
-      rs_is_word(fi, before, "new")) {
+  if (rs_token_kind(file, callee_token) != T_IDENT ||
+      rs_is_word(file, before, "fn") || rs_is_word(file, before, "method") ||
+      rs_is_word(file, before, "new")) {
     return 0;
   }
 
-  rs_seen_from = rs_token_start(fi, callee_token);
-  if (rs_is_member_dot(fi, before)) {
-    start = rs_chain_start(fi, before);
+  rs_seen_from = rs_token_start(file, callee_token);
+  if (rs_is_member_dot(file, before)) {
+    start = rs_chain_start(file, before);
   } else {
-    decl = rs_callable_decl(rs_lookup_name(fi, callee_token));
+    decl = callable_decl(rs_lookup_name(file, callee_token));
     if (decl != 0) {
-      rs_eval_decl(decl, callee);
+      eval_decl(decl, callee);
     }
   }
 
   if (start >= 0) {
-    rs_eval_chain(fi, start, before, &receiver);
-    rs_eval_member(&receiver, rs_token_text(fi, callee_token),
-        rs_punct_pair(fi, before, 45, 62), callee);
+    rs_eval_chain(file, start, before, &receiver);
+    eval_member(&receiver, rs_token_text(file, callee_token),
+        rs_punct_pair(file, before, 45, 62), callee);
     if (callee->takes_receiver && receiver.kind == RS_VALUE) {
       *arg_index = *arg_index + 1;
     }
 
-    decl = rs_callable_decl(callee->decl);
+    decl = callable_decl(callee->decl);
   }
 
-  if (decl != 0 && rs_punct_byte(fi, generic_close) == 62) {
-    callee->explicit_generics = s_sub(fi->text,
-        rs_token_end(fi, rs_generic_open(fi, generic_close)),
-        rs_token_start(fi, generic_close));
+  if (decl != 0 && rs_punct_byte(file, generic_close) == 62) {
+    callee->explicit_generics = s_sub(file->text,
+        rs_token_end(file, rs_generic_open(file, generic_close)),
+        rs_token_start(file, generic_close));
   }
 
   return decl;

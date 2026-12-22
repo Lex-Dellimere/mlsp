@@ -3,39 +3,39 @@ import "mfmt/base/text";
 import "mfmt/sys/sys";
 import "mlsp/lsp/server";
 
-fn arg(argv: cstring*, i: int32) -> string {
-  var c: cstring = argv[i];
-  var n: int64 = 0;
-  var p: uint8* = (uint8*)c;
-  while (p[n] != (uint8)0) {
-    n = n + 1;
+fn arg(argv: cstring*, index: int32) -> string {
+  var raw: cstring = argv[index];
+  var length: int64 = 0;
+  var bytes: uint8* = (uint8*)raw;
+  while (bytes[length] != (uint8)0) {
+    length = length + 1;
   }
 
-  return sv(p, n);
+  return sv(bytes, length);
 }
 
-fn say(s: string) {
-  sys_write_all(1, s.chars, slen(s));
+fn say(text: string) {
+  sys_write_all(1, text.chars, slen(text));
 }
 
 fn main(argc: int32, argv: cstring*) -> int32 {
-  var i: int32 = 1;
-  while (i < argc) {
-    var a: string = arg(argv, i);
-    if (s_eq(a, "--version")) {
+  var index: int32 = 1;
+  while (index < argc) {
+    var option: string = arg(argv, index);
+    if (s_eq(option, "--version")) {
       say("mlsp ");
       say(VERSION);
       say("\n");
       return 0;
     }
 
-    if (s_eq(a, "--help") || s_eq(a, "-h")) {
+    if (s_eq(option, "--help") || s_eq(option, "-h")) {
       say("usage: mlsp [--stdio]\n");
       say("a language server for mettle, spoken over stdin and stdout\n");
       return 0;
     }
 
-    i = i + 1;
+    index = index + 1;
   }
 
   return server_run();

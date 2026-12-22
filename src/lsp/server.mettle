@@ -14,41 +14,40 @@ import "mlsp/feature/dispatch";
 
 export const VERSION = "0.1.0";
 
-var g_initialized: bool = false;
-var g_shutdown: bool = false;
-var g_exit: bool = false;
-var g_exit_code: int32 = 1;
+var initialized: bool = false;
+var shutting_down: bool = false;
+var exit_requested: bool = false;
+var exit_code: int32 = 1;
 
 fn add_root_uri(uri: string) {
-  var p: string = uri_to_path(uri);
-  if (slen(p) > 0) {
-    var real: string = sys_realpath(p);
+  var path: string = uri_to_path(uri);
+  if (slen(path) > 0) {
+    var real: string = sys_realpath(path);
     if (slen(real) > 0) {
       cfg_add_root(real);
     } else {
-      cfg_add_root(p);
+      cfg_add_root(path);
     }
 
     s_free(real);
   }
 
-  s_free(p);
+  s_free(path);
 }
 
 fn want_utf8(params: JNode*) -> bool {
-  var encs: JNode* = j_get(j_path(params, "capabilities", "general"),
-                           "positionEncodings");
-  if (encs == 0 || encs->kind != J_ARR) {
+  var encodings: JNode* = j_get(j_path(params, "capabilities", "general"), "positionEncodings");
+  if (encodings == 0 || encodings->kind != J_ARR) {
     return false;
   }
 
-  var e: JNode* = encs->first;
-  while (e != 0) {
-    if (e->kind == J_STR && s_eq(e->s, "utf-8")) {
+  var encoding: JNode* = encodings->first;
+  while (encoding != 0) {
+    if (encoding->kind == J_STR && s_eq(encoding->s, "utf-8")) {
       return true;
     }
 
-    e = e->next;
+    encoding = encoding->next;
   }
 
   return false;
@@ -57,28 +56,28 @@ fn want_utf8(params: JNode*) -> bool {
 fn on_initialize(id: JNode*, params: JNode*) {
   var utf8: bool = want_utf8(params);
   lines_set_utf8(utf8);
-  var opts: JNode* = j_get(params, "initializationOptions");
-  cfg_set_compiler(j_str(opts, "compiler"));
-  cfg_set_stdlib(j_str(opts, "stdlib"));
+  var options: JNode* = j_get(params, "initializationOptions");
+  cfg_set_compiler(j_str(options, "compiler"));
+  cfg_set_stdlib(j_str(options, "stdlib"));
 
-  var ips: JNode* = j_get(opts, "importPaths");
-  if (ips != 0 && ips->kind == J_ARR) {
-    var ip: JNode* = ips->first;
-    while (ip != 0) {
-      if (ip->kind == J_STR) {
-        cfg_add_import_path(ip->s);
+  var paths: JNode* = j_get(options, "importPaths");
+  if (paths != 0 && paths->kind == J_ARR) {
+    var entry: JNode* = paths->first;
+    while (entry != 0) {
+      if (entry->kind == J_STR) {
+        cfg_add_import_path(entry->s);
       }
 
-      ip = ip->next;
+      entry = entry->next;
     }
   }
 
   var folders: JNode* = j_get(params, "workspaceFolders");
   if (folders != 0 && folders->kind == J_ARR) {
-    var f: JNode* = folders->first;
-    while (f != 0) {
-      add_root_uri(j_str(f, "uri"));
-      f = f->next;
+    var folder: JNode* = folders->first;
+    while (folder != 0) {
+      add_root_uri(j_str(folder, "uri"));
+      folder = folder->next;
     }
   }
 
@@ -88,39 +87,39 @@ fn on_initialize(id: JNode*, params: JNode*) {
     cfg_add_root(j_str(params, "rootPath"));
   }
 
-  var b: Buf* = buf_new(1024);
-  var w: JW = jw_new(b);
-  jw_obj(&w);
-  jw_key(&w, "capabilities");
-  jw_obj(&w);
+  var buf: Buf* = buf_new(1024);
+  var writer: JW = jw_new(buf);
+  jw_obj(&writer);
+  jw_key(&writer, "capabilities");
+  jw_obj(&writer);
   if (utf8) {
-    jw_kstr(&w, "positionEncoding", "utf-8");
+    jw_kstr(&writer, "positionEncoding", "utf-8");
   } else {
-    jw_kstr(&w, "positionEncoding", "utf-16");
+    jw_kstr(&writer, "positionEncoding", "utf-16");
   }
 
-  jw_key(&w, "textDocumentSync");
-  jw_obj(&w);
-  jw_kbool(&w, "openClose", true);
-  jw_kint(&w, "change", 2);
-  jw_key(&w, "save");
-  jw_obj(&w);
-  jw_kbool(&w, "includeText", false);
-  jw_end_obj(&w);
-  jw_end_obj(&w);
-  feature_capabilities(&w);
-  jw_end_obj(&w);
+  jw_key(&writer, "textDocumentSync");
+  jw_obj(&writer);
+  jw_kbool(&writer, "openClose", true);
+  jw_kint(&writer, "change", 2);
+  jw_key(&writer, "save");
+  jw_obj(&writer);
+  jw_kbool(&writer, "includeText", false);
+  jw_end_obj(&writer);
+  jw_end_obj(&writer);
+  feature_capabilities(&writer);
+  jw_end_obj(&writer);
 
-  jw_key(&w, "serverInfo");
-  jw_obj(&w);
-  jw_kstr(&w, "name", "mlsp");
-  jw_kstr(&w, "version", VERSION);
-  jw_end_obj(&w);
-  jw_end_obj(&w);
+  jw_key(&writer, "serverInfo");
+  jw_obj(&writer);
+  jw_kstr(&writer, "name", "mlsp");
+  jw_kstr(&writer, "version", VERSION);
+  jw_end_obj(&writer);
+  jw_end_obj(&writer);
 
-  rpc_respond(id, buf_view(b));
-  buf_free(b);
-  g_initialized = true;
+  rpc_respond(id, buf_view(buf));
+  buf_free(buf);
+  initialized = true;
 }
 
 fn doc_of(params: JNode*) -> Doc* {
@@ -128,71 +127,79 @@ fn doc_of(params: JNode*) -> Doc* {
 }
 
 fn on_did_open(params: JNode*) {
-  var td: JNode* = j_get(params, "textDocument");
-  var d: Doc* = doc_open(j_str(td, "uri"), j_str(td, "text"),
-                         j_int(td, "version", 0));
-  if (slen(d->path) > 0) {
-    check_request(d->path, true, 0);
+  var text_document: JNode* = j_get(params, "textDocument");
+  var doc: Doc* = doc_open(
+    j_str(text_document, "uri"),
+    j_str(text_document, "text"),
+    j_int(text_document, "version", 0)
+  );
+  if (slen(doc->path) > 0) {
+    check_request(doc->path, true, 0);
   }
 }
 
 fn on_did_change(params: JNode*) {
-  var d: Doc* = doc_of(params);
-  if (d == 0) {
+  var doc: Doc* = doc_of(params);
+  if (doc == 0) {
     return;
   }
 
-  d->version = j_int(j_get(params, "textDocument"), "version", d->version);
+  doc->version = j_int(j_get(params, "textDocument"), "version", doc->version);
   var changes: JNode* = j_get(params, "contentChanges");
   if (changes == 0) {
     return;
   }
 
-  var c: JNode* = changes->first;
-  while (c != 0) {
-    var range: JNode* = j_get(c, "range");
+  var change: JNode* = changes->first;
+  while (change != 0) {
+    var range: JNode* = j_get(change, "range");
     if (range == 0) {
-      doc_replace_all(d, j_str(c, "text"));
+      doc_replace_all(doc, j_str(change, "text"));
     } else {
-      var st: JNode* = j_get(range, "start");
-      var en: JNode* = j_get(range, "end");
-      doc_edit(d, j_int(st, "line", 0), j_int(st, "character", 0),
-               j_int(en, "line", 0), j_int(en, "character", 0),
-               j_str(c, "text"));
+      var start: JNode* = j_get(range, "start");
+      var end: JNode* = j_get(range, "end");
+      doc_edit(
+        doc,
+        j_int(start, "line", 0),
+        j_int(start, "character", 0),
+        j_int(end, "line", 0),
+        j_int(end, "character", 0),
+        j_str(change, "text")
+      );
     }
 
-    c = c->next;
+    change = change->next;
   }
 
-  if (slen(d->path) > 0) {
-    check_request(d->path, false, check_quiet_ms());
+  if (slen(doc->path) > 0) {
+    check_request(doc->path, false, check_quiet_ms());
   }
 }
 
 fn on_did_save(params: JNode*) {
-  var d: Doc* = doc_of(params);
-  if (d == 0) {
+  var doc: Doc* = doc_of(params);
+  if (doc == 0) {
     return;
   }
 
   var text: JNode* = j_get(params, "text");
   if (text != 0 && text->kind == J_STR) {
-    doc_replace_all(d, text->s);
+    doc_replace_all(doc, text->s);
   }
 
-  if (slen(d->path) > 0) {
-    check_request(d->path, true, 0);
+  if (slen(doc->path) > 0) {
+    check_request(doc->path, true, 0);
   }
 }
 
 fn on_did_close(params: JNode*) {
-  var d: Doc* = doc_of(params);
-  if (d == 0) {
+  var doc: Doc* = doc_of(params);
+  if (doc == 0) {
     return;
   }
 
-  var path: string = s_dup(d->path);
-  doc_close(d->uri);
+  var path: string = s_dup(doc->path);
+  doc_close(doc->uri);
   if (slen(path) > 0) {
     check_clear(path);
   }
@@ -200,88 +207,88 @@ fn on_did_close(params: JNode*) {
   s_free(path);
 }
 
-fn on_request(id: JNode*, meth: string, params: JNode*) {
-  if (s_eq(meth, "initialize")) {
+fn on_request(id: JNode*, method_name: string, params: JNode*) {
+  if (s_eq(method_name, "initialize")) {
     on_initialize(id, params);
     return;
   }
 
-  if (!g_initialized) {
+  if (!initialized) {
     rpc_error(id, -32002, "server not initialized");
     return;
   }
 
-  if (g_shutdown) {
+  if (shutting_down) {
     rpc_error(id, -32600, "server is shutting down");
     return;
   }
 
-  if (s_eq(meth, "shutdown")) {
-    g_shutdown = true;
+  if (s_eq(method_name, "shutdown")) {
+    shutting_down = true;
     rpc_respond(id, "null");
     return;
   }
 
-  var b: Buf* = buf_new(4096);
-  var handled: bool = feature_request(meth, params, b);
+  var buf: Buf* = buf_new(4096);
+  var handled: bool = feature_request(method_name, params, buf);
   if (handled) {
-    rpc_respond(id, buf_view(b));
+    rpc_respond(id, buf_view(buf));
   } else {
     rpc_error(id, -32601, "method not found");
   }
 
-  buf_free(b);
+  buf_free(buf);
 }
 
-fn on_notification(meth: string, params: JNode*) {
-  if (s_eq(meth, "exit")) {
-    g_exit = true;
-    if (g_shutdown) {
-      g_exit_code = 0;
+fn on_notification(method_name: string, params: JNode*) {
+  if (s_eq(method_name, "exit")) {
+    exit_requested = true;
+    if (shutting_down) {
+      exit_code = 0;
     }
 
     return;
   }
 
-  if (!g_initialized) {
+  if (!initialized) {
     return;
   }
 
-  if (s_eq(meth, "textDocument/didOpen")) {
+  if (s_eq(method_name, "textDocument/didOpen")) {
     on_did_open(params);
-  } else if (s_eq(meth, "textDocument/didChange")) {
+  } else if (s_eq(method_name, "textDocument/didChange")) {
     on_did_change(params);
-  } else if (s_eq(meth, "textDocument/didSave")) {
+  } else if (s_eq(method_name, "textDocument/didSave")) {
     on_did_save(params);
-  } else if (s_eq(meth, "textDocument/didClose")) {
+  } else if (s_eq(method_name, "textDocument/didClose")) {
     on_did_close(params);
   }
 }
 
 fn handle(body: string) {
-  var a: Arena* = arena_init(65536);
-  var msg: JNode* = json_parse(a, body);
+  var arena: Arena* = arena_init(65536);
+  var msg: JNode* = json_parse(arena, body);
   if (msg == 0 || msg->kind != J_OBJ) {
     rpc_error(0, -32700, "parse error");
-    arena_free(a);
+    arena_free(arena);
     return;
   }
 
   var id: JNode* = j_get(msg, "id");
-  var meth: string = j_str(msg, "method");
+  var method_name: string = j_str(msg, "method");
   var params: JNode* = j_get(msg, "params");
-  if (slen(meth) == 0) {
-    arena_free(a);
+  if (slen(method_name) == 0) {
+    arena_free(arena);
     return;
   }
 
   if (id != 0) {
-    on_request(id, meth, params);
+    on_request(id, method_name, params);
   } else {
-    on_notification(meth, params);
+    on_notification(method_name, params);
   }
 
-  arena_free(a);
+  arena_free(arena);
 }
 
 export fn server_run() -> int32 {
@@ -290,30 +297,30 @@ export fn server_run() -> int32 {
   var body: Buf* = buf_new(65536);
   var fds: int32[16];
 
-  while (!g_exit) {
+  while (!exit_requested) {
     fds[0] = (int32)sys_stdin();
     fds[1] = POLL_IN;
-    var n: int64 = 1 + check_fds(&fds[0], 1);
+    var poll_count: int64 = 1 + check_fds(&fds[0], 1);
     var wait: int64 = check_wait_ms();
-    sys_poll(&fds[0], n, wait);
+    sys_poll(&fds[0], poll_count, wait);
 
     if (sys_revents(&fds[0], 0) != 0) {
       if (!rpc_fill()) {
         break;
       }
 
-      while (!g_exit && rpc_next(body)) {
+      while (!exit_requested && rpc_next(body)) {
         handle(buf_view(body));
       }
     }
 
-    var i: int64 = 1;
-    while (i < n) {
-      if (sys_revents(&fds[0], i) != 0) {
-        check_pump((int64)fds[i * 2]);
+    var slot: int64 = 1;
+    while (slot < poll_count) {
+      if (sys_revents(&fds[0], slot) != 0) {
+        check_pump((int64)fds[slot * 2]);
       }
 
-      i = i + 1;
+      slot = slot + 1;
     }
 
     check_tick();
@@ -321,5 +328,5 @@ export fn server_run() -> int32 {
 
   check_cleanup();
   buf_free(body);
-  return g_exit_code;
+  return exit_code;
 }
